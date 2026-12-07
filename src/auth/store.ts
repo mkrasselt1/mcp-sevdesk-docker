@@ -14,6 +14,8 @@ export interface TokenRecord {
   family?: string;
   /** Fingerprint of the user's password hash at grant time; mismatch => token invalid. */
   fingerprint?: string;
+  /** BYOT: the user's sevdesk API key, AES-256-GCM encrypted. */
+  sevdeskKeyEnc?: string;
 }
 
 export interface ClientMeta {

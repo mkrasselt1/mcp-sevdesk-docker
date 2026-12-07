@@ -115,6 +115,30 @@ Dieser Fork kann zusätzlich als **Remote-MCP-Server** (Streamable HTTP) laufen 
 Er bringt einen eigenen OAuth-2.1-Autorisierungsserver mit (Dynamic Client Registration, PKCE, Refresh-Token-Rotation)
 und eine **Freigabeseite**, auf der der Benutzer nach dem Login auswählt, welche Rechte der Client bekommt.
 
+### Zwei Betriebsarten
+
+| | **Firmen-Modus** (`SEVDESK_API_TOKEN` gesetzt) | **Mandanten-Modus** (`SEVDESK_API_TOKEN` leer) |
+|---|---|---|
+| sevdesk-Konto | ein festes Firmenkonto | jede Firma bringt ihren eigenen API-Key mit |
+| Benutzer | nur vom Server-Admin angelegt (`ADMIN_*`, `users.json`) | Selbstregistrierung: wer einen gültigen sevdesk-Key hat, wird Admin **seiner** Firma |
+| Unterbenutzer | – | legt der Firmen-Admin unter `https://…/admin` an (Benutzername, Passwort, Rechte) |
+| Trennung | – | Firmen sind vollständig getrennt; Unterbenutzer arbeiten nur mit dem Key ihrer Firma |
+
+Im Mandanten-Modus:
+- Firmen-Admin: beim Verbinden im MCP-Client den **eigenen sevdesk-API-Key** eingeben (sevdesk → Einstellungen → Benutzer → API-Token;
+  nur sevdesk-Administratoren haben einen). Unter `/admin` mit demselben Key Unterbenutzer verwalten.
+- Unterbenutzer: beim Verbinden **Benutzername + Passwort** eingeben.
+- Keys werden mit AES-256-GCM verschlüsselt gespeichert. Den Schlüssel am besten per `ENCRYPTION_KEY` setzen
+  (z. B. `openssl rand -base64 32`); sonst wird er automatisch in `/data/encryption.key` erzeugt – dann liegen Schlüssel und
+  verschlüsselte Keys auf demselben Volume.
+- Mit `ALLOWED_SEVDESK_CLIENT_IDS=12345,67890` lässt sich der Server auf bestimmte sevdesk-Firmen beschränken
+  (ohne diese Variable kann **jede** sevdesk-Firma den Server nutzen). `SELF_REGISTRATION=false` schaltet den Modus ganz ab.
+- Wird ein Unterbenutzer gelöscht oder sein Passwort geändert, sind seine Verbindungen sofort ungültig.
+- Eine Firma gehört dem Key, mit dem sie unter `/admin` angelegt wurde. Andere Admins derselben Firma können sie nur
+  übernehmen, wenn dieser Key in sevdesk ungültig geworden ist. Unter `/admin` lässt sich der Key ersetzen
+  (z. B. nach Erneuerung) oder die Firma samt Key, Unterbenutzern und Verbindungen entfernen.
+- Limits: `MAX_TENANTS` (Standard 100), `MAX_USERS_PER_TENANT` (Standard 50).
+
 ### Berechtigungen (Scopes)
 
 | Scope | Tools |
@@ -150,11 +174,13 @@ Der sevdesk-API-Key kommt aus der Umgebungsvariable `SEVDESK_API_TOKEN` und gilt
 Optional kann ein Benutzer mit `"sevdesk_token"` einen eigenen Key bekommen oder mit `"use_shared_token": false`
 vom gemeinsamen Key ausgeschlossen werden. Eine Passwortänderung macht bestehende Tokens des Benutzers ungültig.
 
-Passwort-Hash erzeugen:
+Passwort-Hash erzeugen (Eingabe wird nicht angezeigt):
 
 ```bash
 docker run --rm -it mkrasselt1/mcp-sevdesk node dist/cli/hash-password.js
 ```
+
+In einer `.env`-Datei für `docker compose` jedes `$` im Hash als `$$` schreiben.
 
 Nach Änderungen an `users.json`: Container neu starten oder `docker kill -s HUP mcp-sevdesk`.
 
@@ -162,8 +188,8 @@ Nach Änderungen an `users.json`: Container neu starten oder `docker kill -s HUP
 
 ```bash
 docker login
-docker build -t mkrasselt1/mcp-sevdesk:1.1.1 -t mkrasselt1/mcp-sevdesk:latest .
-docker push mkrasselt1/mcp-sevdesk:1.1.1
+docker build -t mkrasselt1/mcp-sevdesk:1.2.0 -t mkrasselt1/mcp-sevdesk:latest .
+docker push mkrasselt1/mcp-sevdesk:1.2.0
 docker push mkrasselt1/mcp-sevdesk:latest
 ```
 

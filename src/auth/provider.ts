@@ -19,6 +19,8 @@ import {
 import { ALL_SCOPES, isScope, parseScopes, type Scope } from "../permissions.js";
 import { JsonStore, sha256, type TokenRecord } from "./store.js";
 import { userFingerprint, type UserDirectory } from "./users.js";
+import { identifySevdeskKey, keyFingerprint, type KeyVault } from "./byot.js";
+import { subUserFingerprint, subUserPrincipal, type TenantStore } from "./tenants.js";
 import { consentPage, loginPage, messagePage, type ClientView } from "./pages.js";
 
 export interface ProviderOptions {
@@ -35,13 +37,31 @@ export interface ProviderOptions {
   accessTokenTtlSec: number;
   refreshTokenTtlSec: number;
   maxClients: number;
+  /** Self-registration with the user's own sevdesk API key ("bring your own token"). */
+  byot?: {
+    vault: KeyVault;
+    tenants: TenantStore;
+    sevdeskBaseUrl: string;
+    /** If non-empty, only these sevdesk company (SevClient) ids may sign in. */
+    allowedClientIds: string[];
+  };
+}
+
+/** Who is logged in: a local user or a sevdesk key holder. */
+interface Principal {
+  username: string;
+  label: string;
+  scopes: Scope[];
+  fingerprint: string;
+  /** Encrypted sevdesk API key (BYOT only). */
+  sevdeskKeyEnc?: string;
 }
 
 interface PendingAuthorization {
   clientId: string;
   params: AuthorizationParams;
   expiresAt: number;
-  username?: string;
+  principal?: Principal;
   failedLogins: number;
   ip: string;
 }
@@ -54,6 +74,7 @@ interface AuthCode {
   redirectUri: string;
   expiresAt: number;
   fingerprint: string;
+  sevdeskKeyEnc?: string;
 }
 
 const PENDING_TTL_MS = 10 * 60 * 1000;
@@ -64,7 +85,7 @@ const MAX_PENDING_PER_IP = 20;
 /** Per-username lockout: after N failures within the window, lock for the window. */
 const USER_MAX_FAILURES = 5;
 const USER_LOCK_WINDOW_MS = 15 * 60 * 1000;
-/** Global ceiling for failed logins per minute (slows distributed brute force). */
+/** Above this many failed password logins per minute, all password logins are delayed (no hard lockout). */
 const GLOBAL_MAX_FAILURES_PER_MIN = 30;
 /** Clients that never obtained a token are removed after this time. */
 const UNUSED_CLIENT_TTL_MS = 60 * 60 * 1000;
@@ -198,7 +219,17 @@ export class SevdeskOAuthProvider implements OAuthServerProvider {
       failedLogins: 0,
       ip,
     });
-    this.sendPage(res, client, params, loginPage({ requestId, client: this.clientView(client, params) }));
+    this.sendPage(res, client, params, this.loginView(requestId, client, params));
+  }
+
+  private loginView(requestId: string, client: OAuthClientInformationFull, params: AuthorizationParams, error?: string): string {
+    return loginPage({
+      requestId,
+      client: this.clientView(client, params),
+      error,
+      passwordLogin: this.opts.users.size > 0 || !!this.opts.byot,
+      keyLogin: !!this.opts.byot,
+    });
   }
 
   /** Router for the login + consent form posts. */
@@ -217,46 +248,97 @@ export class SevdeskOAuthProvider implements OAuthServerProvider {
 
       if (req.body.action !== "login") return this.deny(res, requestId, pending);
 
-      const username = String(req.body.username ?? "").slice(0, 100);
-      const lockMsg = this.loginLocked(username);
+      const sevdeskKey = String(req.body.sevdesk_key ?? "").trim().slice(0, 200);
+      const byKey = !!this.opts.byot && sevdeskKey.length > 0;
+      const username = String(req.body.username ?? "").trim().slice(0, 100);
+      // Lockout key: the (case-folded) username, or (for key logins) the client IP.
+      const lockKey = byKey ? `byot@${req.ip}` : username.toLowerCase();
+      // Distributed password guessing: slow everything down instead of locking everyone out.
+      if (!byKey && this.globalThrottled()) await new Promise((r) => setTimeout(r, 2000));
+      const lockMsg = this.loginLocked(lockKey);
       if (lockMsg) {
-        this.sendPage(res, client, pending.params,
-          loginPage({ requestId, client: this.clientView(client, pending.params), error: lockMsg }), 429);
+        this.sendPage(res, client, pending.params, this.loginView(requestId, client, pending.params, lockMsg), 429);
         return;
       }
-      const user = this.opts.users.authenticate(username, String(req.body.password ?? "").slice(0, 1000));
-      if (!user) {
-        this.recordFailure(username);
-        console.error(`[auth] failed login for "${username.replace(/[^\w.@-]/g, "?")}" from ${req.ip}`);
+
+      let principal: Principal | undefined;
+      let errorMsg = "Benutzername oder Passwort falsch.";
+      if (byKey) {
+        errorMsg = "Der sevdesk-API-Key ist ungültig.";
+        try {
+          const identity = await identifySevdeskKey(sevdeskKey, this.opts.byot!.sevdeskBaseUrl);
+          const allowed = this.opts.byot!.allowedClientIds;
+          if (identity && allowed.length && !(identity.clientId && allowed.includes(identity.clientId))) {
+            errorMsg = "Diese sevdesk-Firma ist für diesen Server nicht freigeschaltet.";
+          } else if (identity) {
+            // Note: an OAuth key login never creates or changes a tenant (that only happens at /admin).
+            principal = {
+              username: identity.principal,
+              label: identity.label,
+              scopes: [...ALL_SCOPES],
+              fingerprint: keyFingerprint(sevdeskKey),
+              sevdeskKeyEnc: this.opts.byot!.vault.encrypt(sevdeskKey),
+            };
+          }
+        } catch (e) {
+          console.error("[byot] sevdesk check failed:", e instanceof Error ? e.message : e);
+          this.sendPage(res, client, pending.params,
+            this.loginView(requestId, client, pending.params, "sevdesk ist gerade nicht erreichbar. Bitte später erneut versuchen."), 502);
+          return;
+        }
+      } else {
+        const password = String(req.body.password ?? "").slice(0, 1000);
+        const tenants = this.opts.byot?.tenants;
+        if (this.opts.users.get(username) || !tenants) {
+          const user = await this.opts.users.authenticate(username, password);
+          if (user) {
+            principal = { username: user.username, label: user.username, scopes: user.scopes, fingerprint: userFingerprint(user) };
+          }
+        } else {
+          const found = await tenants.authenticate(username.toLowerCase(), password);
+          if (found) {
+            const name = username.toLowerCase();
+            principal = {
+              username: subUserPrincipal(found.tenant.id, name),
+              label: `${name} (${found.tenant.label})`,
+              scopes: found.user.scopes,
+              fingerprint: subUserFingerprint(found.tenant.id, name, found.user),
+            };
+          }
+        }
+      }
+
+      if (!principal) {
+        this.recordFailure(lockKey, !byKey);
+        console.error(`[auth] failed ${byKey ? "key" : "password"} login${byKey ? "" : ` for "${username.replace(/[^\w.@-]/g, "?")}"`} from ${req.ip}`);
         pending.failedLogins++;
         if (pending.failedLogins >= MAX_FAILED_LOGINS) {
           this.pending.delete(requestId);
           this.sendMessage(res, 403, messagePage("Gesperrt", "Zu viele Fehlversuche. Bitte die Verbindung neu starten."));
           return;
         }
-        this.sendPage(res, client, pending.params,
-          loginPage({ requestId, client: this.clientView(client, pending.params), error: "Benutzername oder Passwort falsch." }), 401);
+        this.sendPage(res, client, pending.params, this.loginView(requestId, client, pending.params, errorMsg), 401);
         return;
       }
 
-      this.userFailures.delete(username);
+      this.userFailures.delete(lockKey);
       // Rotate the request id on login so a pre-login id cannot be reused for consent.
       this.pending.delete(requestId);
       const newId = token();
-      pending.username = user.username;
+      pending.principal = principal;
       pending.expiresAt = Date.now() + PENDING_TTL_MS;
       this.pending.set(newId, pending);
 
       const requested = (pending.params.scopes ?? []).filter(isScope);
       // Sensitive scopes are never pre-ticked, even if requested: the user must opt in explicitly.
       const preselected = (requested.length ? requested : (["sevdesk:read"] as Scope[])).filter(
-        (s) => user.scopes.includes(s) && !SENSITIVE_SCOPES.includes(s)
+        (s) => principal!.scopes.includes(s) && !SENSITIVE_SCOPES.includes(s)
       );
       this.sendPage(res, client, pending.params, consentPage({
         requestId: newId,
         client: this.clientView(client, pending.params),
-        username: user.username,
-        available: ALL_SCOPES.filter((s) => user.scopes.includes(s)),
+        username: principal.label,
+        available: ALL_SCOPES.filter((s) => principal!.scopes.includes(s)),
         preselected,
       }));
     });
@@ -267,7 +349,7 @@ export class SevdeskOAuthProvider implements OAuthServerProvider {
       const { requestId, pending } = ctx;
       this.pending.delete(requestId); // single use
 
-      const user = pending.username ? this.opts.users.get(pending.username) : undefined;
+      const user = pending.principal;
       if (!user) {
         this.sendMessage(res, 400, messagePage("Ungültige Anfrage", "Bitte zuerst anmelden."));
         return;
@@ -288,7 +370,8 @@ export class SevdeskOAuthProvider implements OAuthServerProvider {
         codeChallenge: pending.params.codeChallenge,
         redirectUri: pending.params.redirectUri,
         expiresAt: Date.now() + CODE_TTL_MS,
-        fingerprint: userFingerprint(user),
+        fingerprint: user.fingerprint,
+        sevdeskKeyEnc: user.sevdeskKeyEnc,
       });
       console.error(`[auth] ${user.username} granted ${scopes.join(" ")} to client ${pending.clientId}`);
       this.redirect(res, pending.params, { code });
@@ -322,9 +405,8 @@ export class SevdeskOAuthProvider implements OAuthServerProvider {
       throw new InvalidGrantError("redirect_uri mismatch");
     }
     if (resource && !this.resourceMatches(resource)) throw new InvalidTargetError("Unknown resource");
-    const user = this.opts.users.get(code.username);
-    if (!user || userFingerprint(user) !== code.fingerprint) throw new InvalidGrantError("User credentials changed");
-    return this.issueTokens(client.client_id, user.username, code.scopes, randomUUID(), code.fingerprint);
+    if (!this.resolve(code.username, code.fingerprint, code.sevdeskKeyEnc)) throw new InvalidGrantError("User credentials changed");
+    return this.issueTokens(client.client_id, code.username, code.scopes, randomUUID(), code.fingerprint, code.sevdeskKeyEnc);
   }
 
   async exchangeRefreshToken(
@@ -346,8 +428,8 @@ export class SevdeskOAuthProvider implements OAuthServerProvider {
     }
     if (resource && !this.resourceMatches(resource)) throw new InvalidTargetError("Unknown resource");
 
-    const user = this.opts.users.get(record.username);
-    if (!user || userFingerprint(user) !== record.fingerprint) {
+    const user = this.resolve(record.username, record.fingerprint, record.sevdeskKeyEnc);
+    if (!user) {
       this.revokeFamily(record.family);
       throw new InvalidGrantError("User no longer exists or credentials changed");
     }
@@ -359,7 +441,7 @@ export class SevdeskOAuthProvider implements OAuthServerProvider {
       granted = requested;
     }
     record.used = true;
-    return this.issueTokens(client.client_id, record.username, granted, record.family ?? randomUUID(), record.fingerprint!);
+    return this.issueTokens(client.client_id, record.username, granted, record.family ?? randomUUID(), record.fingerprint!, record.sevdeskKeyEnc);
   }
 
   async verifyAccessToken(accessToken: string): Promise<AuthInfo> {
@@ -367,9 +449,9 @@ export class SevdeskOAuthProvider implements OAuthServerProvider {
     const tokens = this.opts.store.data.accessTokens;
     const record = has(tokens, key) ? tokens[key] : undefined;
     if (!record || record.expiresAt < Date.now()) throw new InvalidTokenError("Invalid or expired token");
-    const user = this.opts.users.get(record.username);
-    // Password change or user re-creation invalidates existing tokens.
-    if (!user || userFingerprint(user) !== record.fingerprint) throw new InvalidTokenError("User no longer exists or credentials changed");
+    // Password change, user re-creation or disabling BYOT invalidates existing tokens.
+    const user = this.resolve(record.username, record.fingerprint, record.sevdeskKeyEnc);
+    if (!user) throw new InvalidTokenError("User no longer exists or credentials changed");
     return {
       token: accessToken,
       clientId: record.clientId,
@@ -377,7 +459,7 @@ export class SevdeskOAuthProvider implements OAuthServerProvider {
       scopes: record.scopes.filter((s) => user.scopes.includes(s)),
       expiresAt: Math.floor(record.expiresAt / 1000),
       resource: new URL(record.resource),
-      extra: { username: record.username },
+      extra: { username: record.username, ...(user.sevdeskKey ? { sevdeskToken: user.sevdeskKey } : {}) },
     };
   }
 
@@ -396,11 +478,44 @@ export class SevdeskOAuthProvider implements OAuthServerProvider {
 
   // ---------------------------------------------------------------- helpers
 
-  private issueTokens(clientId: string, username: string, scopes: Scope[], family: string, fingerprint: string): OAuthTokens {
+  /** Re-validates the principal behind a code/token. Returns its current max scopes (and decrypted sevdesk key for BYOT). */
+  private resolve(username: string, fingerprint: string | undefined, sevdeskKeyEnc?: string):
+    { scopes: Scope[]; sevdeskKey?: string } | undefined {
+    if (sevdeskKeyEnc) {
+      if (!this.opts.byot) return undefined;
+      // Re-check the company allowlist on every use, so removing a company takes effect immediately.
+      const allowed = this.opts.byot.allowedClientIds;
+      const company = /^sevdesk:([^:]+):key:/.exec(username)?.[1];
+      if (allowed.length && !(company && allowed.includes(company))) return undefined;
+      const apiKey = this.opts.byot.vault.decrypt(sevdeskKeyEnc);
+      if (!apiKey || keyFingerprint(apiKey) !== fingerprint) return undefined;
+      return { scopes: [...ALL_SCOPES], sevdeskKey: apiKey };
+    }
+    if (username.startsWith("t:")) {
+      // Sub-user of a tenant: tenant key is looked up at use time, so key rotation/tenant deletion apply at once.
+      const tenants = this.opts.byot?.tenants;
+      const m = /^t:(.+):([^:]+)$/.exec(username);
+      if (!tenants || !m) return undefined;
+      const allowed = this.opts.byot!.allowedClientIds;
+      if (allowed.length && !allowed.includes(m[1])) return undefined;
+      const tenant = tenants.get(m[1]);
+      const sub = tenant && Object.prototype.hasOwnProperty.call(tenant.users, m[2]) ? tenant.users[m[2]] : undefined;
+      if (!tenant || !sub || subUserFingerprint(tenant.id, m[2], sub) !== fingerprint) return undefined;
+      const apiKey = tenants.apiKey(tenant);
+      if (!apiKey) return undefined;
+      return { scopes: sub.scopes, sevdeskKey: apiKey };
+    }
+    const user = this.opts.users.get(username);
+    if (!user || userFingerprint(user) !== fingerprint) return undefined;
+    return { scopes: user.scopes };
+  }
+
+  private issueTokens(clientId: string, username: string, scopes: Scope[], family: string, fingerprint: string,
+    sevdeskKeyEnc?: string): OAuthTokens {
     const { store, accessTokenTtlSec, refreshTokenTtlSec, resourceUrl } = this.opts;
     const access = token();
     const refresh = token();
-    const base = { clientId, username, scopes, resource: resourceUrl.href, family, fingerprint };
+    const base = { clientId, username, scopes, resource: resourceUrl.href, family, fingerprint, ...(sevdeskKeyEnc ? { sevdeskKeyEnc } : {}) };
     store.clientMeta[clientId] = { ...(store.clientMeta[clientId] ?? { createdAt: Date.now() }), lastUsedAt: Date.now() };
     store.data.accessTokens[sha256(access)] = { ...base, expiresAt: Date.now() + accessTokenTtlSec * 1000 };
     store.data.refreshTokens[sha256(refresh)] = { ...base, expiresAt: Date.now() + refreshTokenTtlSec * 1000 };
@@ -423,12 +538,37 @@ export class SevdeskOAuthProvider implements OAuthServerProvider {
     store.save();
   }
 
+  /** Shared brute-force protection for the tenant admin page. */
+  checkLock(key: string): string | undefined {
+    return this.loginLocked(key);
+  }
+  noteFailure(key: string): void {
+    this.recordFailure(key, false);
+  }
+  clearFailures(key: string): void {
+    this.userFailures.delete(key);
+  }
+
+  /** Revokes all OAuth tokens of the given principal (e.g. deleted sub-user). */
+  revokePrincipal(username: string): void {
+    this.revokeWhere((u) => u === username);
+  }
+
+  /** Revokes all tokens of a company: its sub-users and its key holders. */
+  revokeTenant(tenantId: string): void {
+    this.revokeWhere((u) => u.startsWith(`t:${tenantId}:`) || u.startsWith(`sevdesk:${tenantId}:key:`));
+  }
+
+  private revokeWhere(match: (username: string) => boolean): void {
+    const { store } = this.opts;
+    for (const map of [store.data.accessTokens, store.data.refreshTokens] as Record<string, TokenRecord>[]) {
+      for (const [k, v] of Object.entries(map)) if (match(v.username)) delete map[k];
+    }
+    store.save();
+  }
+
   private loginLocked(username: string): string | undefined {
     const now = Date.now();
-    this.globalFailures = this.globalFailures.filter((t) => now - t < 60_000);
-    if (this.globalFailures.length >= GLOBAL_MAX_FAILURES_PER_MIN) {
-      return "Zu viele fehlgeschlagene Anmeldungen. Bitte in einer Minute erneut versuchen.";
-    }
     const f = this.userFailures.get(username);
     if (f && now - f.first < USER_LOCK_WINDOW_MS && f.count >= USER_MAX_FAILURES) {
       return "Dieses Konto ist vorübergehend gesperrt. Bitte in 15 Minuten erneut versuchen.";
@@ -436,9 +576,16 @@ export class SevdeskOAuthProvider implements OAuthServerProvider {
     return undefined;
   }
 
-  private recordFailure(username: string): void {
+  private globalThrottled(): boolean {
     const now = Date.now();
-    this.globalFailures.push(now);
+    this.globalFailures = this.globalFailures.filter((t) => now - t < 60_000);
+    return this.globalFailures.length >= GLOBAL_MAX_FAILURES_PER_MIN;
+  }
+
+  private recordFailure(username: string, countGlobal: boolean): void {
+    const now = Date.now();
+    if (countGlobal) this.globalFailures.push(now);
+    if (this.globalFailures.length > 10_000) this.globalFailures = this.globalFailures.slice(-1000);
     const f = this.userFailures.get(username);
     if (!f || now - f.first >= USER_LOCK_WINDOW_MS) this.userFailures.set(username, { count: 1, first: now });
     else f.count++;

@@ -46,6 +46,35 @@ Geprüft und solide:
 - **Rechteentzug:** Entzieht man einem Benutzer Rechte, wirkt das sofort.
 - **Container:** Läuft als Nicht-root, mit `read_only`, `cap_drop ALL` und ohne Secrets im Image.
 
+## Mandanten-Modus (Bring your own token, ab 1.2.0)
+
+Ein weiteres Audit des Mandanten-Codes hat einen **hohen** Fund ergeben, der behoben ist:
+
+- **Übernahme innerhalb einer Firma:** Jeder Key derselben sevdesk-Firma konnte die Verwaltung der Firma übernehmen. Außerdem hat jeder Key-Login den gespeicherten Firmen-Key still ausgetauscht, sodass Unterbenutzer danach mit dem Key einer anderen Person gearbeitet hätten.
+  → Eine Firma ist jetzt an den Key gebunden, mit dem sie angelegt wurde. Nur dieser Key kann sie verwalten oder den Key ausdrücklich ersetzen. Ein anderer Key derselben Firma kann sie nur übernehmen, wenn der hinterlegte Key bei sevdesk nicht mehr gültig ist. OAuth-Logins ändern nie etwas an der Firma.
+
+Ebenfalls behoben:
+
+- **Sperre umgehbar:** Mit anderer Groß-/Kleinschreibung des Benutzernamens ließ sich die Sperre nach Fehlversuchen umgehen.
+- **Globale Sperre als DoS:** Viele Fehlversuche konnten alle Logins auf dem Server sperren. Jetzt werden Logins nur noch gebremst.
+- **Keine Ressourcengrenzen:** Jetzt gibt es eine Höchstzahl an Firmen und an Unterbenutzern pro Firma, ein Rate-Limit für die Admin-Seite und Passwort-Hashing ohne Blockieren des Servers.
+- **Benutzernamen erkennbar:** Fremde Benutzernamen ließen sich über die Fehlermeldung herausfinden. Die Meldung ist jetzt neutral.
+- **Allowlist und Löschen:**
+  - Bestehende Tokens werden bei jeder Nutzung erneut gegen `ALLOWED_SEVDESK_CLIENT_IDS` geprüft.
+  - „Firma entfernen“ löscht den gespeicherten Key, alle Unterbenutzer und alle Tokens.
+- **Admin-Seite:** POST-Anfragen werden nur vom eigenen Origin angenommen, auch beim Login. Eine Sitzung endet, sobald der Firmen-Key wechselt.
+- **Zuordnung von Personen:** Die Identität eines Key-Inhabers wird nicht mehr aus `/SevUser` einer womöglich anderen Person übernommen. Es gibt keine Key-Fragmente mehr in Anzeigen oder Speicher.
+- **Verschlüsselungsschlüssel:** Fehlt `ENCRYPTION_KEY`, gibt der Server eine deutliche Warnung aus.
+
+Geprüft und solide:
+
+- Firmen sind voneinander isoliert. Jede Aktion ist auf die Firma der Sitzung beschränkt.
+- Ein Token kann nie mit dem Key einer anderen Firma ausgeführt werden.
+- Im Firmen-Modus ist der Mandanten-Modus nicht erreichbar.
+- Keys sind mit AES-256-GCM verschlüsselt und haben das Format 32 Hex-Zeichen, was Raten ausschließt.
+
+Restrisiko: Ohne `ALLOWED_SEVDESK_CLIENT_IDS` kann **jede** sevdesk-Firma den Server nutzen, auch ein Testkonto. Für den produktiven Betrieb wird empfohlen, die Variable zu setzen.
+
 ## Restrisiken / Betriebshinweise
 
 - **Prompt Injection bleibt grundsätzlich möglich.** Daten aus sevdesk, zum Beispiel Kontaktbeschreibungen, können das Modell beeinflussen. Gefährliche Scopes deshalb nur bei Bedarf freigeben und `EMAIL_ALLOWED_RECIPIENTS` eng setzen.

@@ -1,5 +1,8 @@
 import { readFileSync, existsSync } from "node:fs";
-import { scryptSync, randomBytes, timingSafeEqual, createHash } from "node:crypto";
+import { scryptSync, scrypt, randomBytes, timingSafeEqual, createHash } from "node:crypto";
+import { promisify } from "node:util";
+
+const scryptAsync = promisify(scrypt) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
 import { ALL_SCOPES, parseScopes, type Scope } from "../permissions.js";
 
 export interface User {
@@ -33,6 +36,21 @@ export function verifyPassword(password: string, stored: string): boolean {
   const salt = Buffer.from(parts[1], "base64");
   const expected = Buffer.from(parts[2], "base64");
   const actual = scryptSync(password, salt, expected.length);
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
+}
+
+/** Non-blocking variants for request handlers. */
+export async function hashPasswordAsync(password: string): Promise<string> {
+  const salt = randomBytes(16);
+  const hash = await scryptAsync(password, salt, KEYLEN);
+  return `scrypt$${salt.toString("base64")}$${hash.toString("base64")}`;
+}
+
+export async function verifyPasswordAsync(password: string, stored: string): Promise<boolean> {
+  const parts = stored.split("$");
+  if (parts.length !== 3 || parts[0] !== "scrypt") return false;
+  const expected = Buffer.from(parts[2], "base64");
+  const actual = await scryptAsync(password, Buffer.from(parts[1], "base64"), expected.length);
   return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 
@@ -96,9 +114,9 @@ export class UserDirectory {
     return this.users.get(username);
   }
 
-  authenticate(username: string, password: string): User | undefined {
+  async authenticate(username: string, password: string): Promise<User | undefined> {
     const user = this.users.get(username);
-    const ok = verifyPassword(password, user?.passwordHash ?? DUMMY_HASH);
+    const ok = await verifyPasswordAsync(password, user?.passwordHash ?? DUMMY_HASH);
     return ok && user ? user : undefined;
   }
 }

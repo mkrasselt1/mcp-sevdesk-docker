@@ -9,12 +9,15 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from "@modelcontextprotocol/sdk/server/auth/router.js";
 import { requireBearerAuth } from "@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js";
 import { hostHeaderValidation } from "@modelcontextprotocol/sdk/server/middleware/hostHeaderValidation.js";
-import { createSevdeskClient, type SevdeskClient } from "./client.js";
+import { createSevdeskClient, SEVDESK_BASE_URL, type SevdeskClient } from "./client.js";
 import { createMcpServer } from "./server.js";
 import { ALL_SCOPES, type Scope } from "./permissions.js";
 import { JsonStore } from "./auth/store.js";
 import { UserDirectory } from "./auth/users.js";
 import { SevdeskOAuthProvider } from "./auth/provider.js";
+import { KeyVault } from "./auth/byot.js";
+import { TenantStore } from "./auth/tenants.js";
+import { adminRouter } from "./admin.js";
 
 function required(name: string): string {
   const value = process.env[name];
@@ -39,11 +42,38 @@ if (PUBLIC_URL.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(PUB
 }
 
 const users = new UserDirectory(process.env.USERS_FILE || join(DATA_DIR, "users.json"));
-if (users.size === 0) {
+const DEFAULT_SEVDESK_TOKEN = process.env.SEVDESK_API_TOKEN;
+
+/**
+ * Mode selection:
+ *  - SEVDESK_API_TOKEN set   → company mode: only configured users (ADMIN_* / users.json), no self-registration.
+ *  - SEVDESK_API_TOKEN unset → "bring your own token": anyone with a valid sevdesk API key can sign in and
+ *                              only reaches their own sevdesk account (optionally limited by ALLOWED_SEVDESK_CLIENT_IDS).
+ */
+const BYOT = !DEFAULT_SEVDESK_TOKEN && process.env.SELF_REGISTRATION !== "false";
+const allowedSevdeskClients = list(process.env.ALLOWED_SEVDESK_CLIENT_IDS, []);
+
+if (!BYOT && users.size === 0) {
   console.error("Error: no users configured. Set ADMIN_USERNAME + ADMIN_PASSWORD(_HASH) or provide USERS_FILE.");
   process.exit(1);
 }
-const DEFAULT_SEVDESK_TOKEN = process.env.SEVDESK_API_TOKEN;
+if (BYOT) {
+  console.error(
+    `[byot] self-registration with own sevdesk API key enabled` +
+      (allowedSevdeskClients.length ? ` (companies: ${allowedSevdeskClients.join(", ")})` : " for ANY sevdesk account – consider ALLOWED_SEVDESK_CLIENT_IDS")
+  );
+}
+
+const vault = BYOT ? new KeyVault(process.env.ENCRYPTION_KEY, join(DATA_DIR, "encryption.key")) : undefined;
+const tenants = vault
+  ? new TenantStore(join(DATA_DIR, "tenants.json"), vault, {
+      maxTenants: Number(process.env.MAX_TENANTS) || 100,
+      maxUsersPerTenant: Number(process.env.MAX_USERS_PER_TENANT) || 50,
+    })
+  : undefined;
+if (BYOT && !process.env.ENCRYPTION_KEY) {
+  console.error("[byot] WARNING: ENCRYPTION_KEY not set – the encryption key is stored on the same volume as the encrypted sevdesk keys.");
+}
 
 const provider = new SevdeskOAuthProvider({
   store: new JsonStore(join(DATA_DIR, "oauth-store.json")),
@@ -57,6 +87,14 @@ const provider = new SevdeskOAuthProvider({
   accessTokenTtlSec: Number(process.env.ACCESS_TOKEN_TTL) || 3600,
   refreshTokenTtlSec: Number(process.env.REFRESH_TOKEN_TTL) || 30 * 24 * 3600,
   maxClients: Number(process.env.MAX_CLIENTS) || 200,
+  byot: BYOT
+    ? {
+        vault: vault!,
+        tenants: tenants!,
+        sevdeskBaseUrl: SEVDESK_BASE_URL,
+        allowedClientIds: allowedSevdeskClients,
+      }
+    : undefined,
 });
 
 const app = express();
@@ -87,6 +125,16 @@ app.use(
   })
 );
 app.use(provider.consentRouter());
+if (tenants) {
+  app.use(adminRouter({
+    tenants,
+    users,
+    provider,
+    sevdeskBaseUrl: SEVDESK_BASE_URL,
+    allowedClientIds: allowedSevdeskClients,
+    publicUrl: PUBLIC_URL,
+  }));
+}
 
 const bearer = requireBearerAuth({
   verifier: provider,
@@ -109,7 +157,9 @@ function sevdeskClientFor(username: string): SevdeskClient | undefined {
 
 app.post("/mcp", bearer, express.json({ limit: process.env.MAX_BODY_SIZE || "15mb" }), async (req, res) => {
   const username = String(req.auth?.extra?.username ?? "");
-  const client = sevdeskClientFor(username);
+  const ownKey = req.auth?.extra?.sevdeskToken;
+  // BYOT tokens carry the user's own (decrypted) sevdesk key; never fall back to anything else for them.
+  const client = typeof ownKey === "string" ? createSevdeskClient(ownKey) : sevdeskClientFor(username);
   if (!client) {
     res.status(403).json({ jsonrpc: "2.0", error: { code: -32001, message: "No sevdesk API token configured for this user" }, id: null });
     return;
