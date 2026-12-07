@@ -206,7 +206,12 @@ test('transactions include the vouchers/invoices they are booked on', async t =>
   assert.deepEqual(tx3.assignments.map(a => [a.type, a.id, a.amount]), [['Voucher', '9', '-11.90'], ['Invoice', '4', '50']]);
   assert.equal(tx3.assignments[0].supplierName, 'Lieferant 9');
   assert.equal(tx3.assignments[1].invoiceNumber, 'RE-4');
-  assert.deepEqual(res.objects.find(x => x.id === '7').assignments, []);
+  assert.deepEqual(res.objects.find(x => x.id === '7').assignments,
+    [{ type: 'Transfer', direction: 'to', transactionId: '5', checkAccountId: '77' }]);
+  const debit = JSON.parse((await client.callTool({ name: 'list_transactions', arguments: { checkAccountId: 1, onlyDebit: true, includeAssignments: false } })).content[0].text);
+  assert.deepEqual(debit.objects.map(x => x.id), ['1', '3', '5', '7']);
+  const credit = JSON.parse((await client.callTool({ name: 'list_transactions', arguments: { checkAccountId: 1, onlyCredit: true, status: 'open', includeAssignments: false } })).content[0].text);
+  assert.deepEqual(credit.objects.map(x => x.id), ['4', '6']);
   const open = JSON.parse((await client.callTool({ name: 'list_transactions', arguments: { checkAccountId: 1, status: 'open' } })).content[0].text);
   assert.ok(open.objects.every(x => Array.isArray(x.assignments) && x.assignments.length === 0));
   const none = JSON.parse((await client.callTool({ name: 'list_transactions', arguments: { checkAccountId: 1, status: 'booked', includeAssignments: false } })).content[0].text);

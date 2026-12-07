@@ -15,7 +15,11 @@ globalThis.fetch = async input => {
   }
   // Transaction lists: 7 synthetic transactions with mixed status, honouring limit/offset.
   if (request.method === 'GET' && url.pathname === '/api/v1/CheckAccountTransaction') {
-    const all = ['100', '300', '400', '100', '200', '100', '400'].map((status, i) => ({ id: String(i + 1), status }));
+    const all = ['100', '300', '400', '100', '200', '100', '400'].map((status, i) => ({
+      id: String(i + 1), status, amount: i % 2 ? '25' : '-10',
+      ...(i === 6 ? { targetTransaction: { id: '5', objectName: 'CheckAccountTransaction' } } : {}),
+    }));
+    if (url.searchParams.has('onlyCredit') || url.searchParams.has('onlyDebit')) throw new Error('credit/debit must be filtered locally');
     const off = Number(url.searchParams.get('offset') ?? 0), lim = Number(url.searchParams.get('limit') ?? 100);
     data.objects = all.slice(off, off + lim);
   }
@@ -23,7 +27,7 @@ globalThis.fetch = async input => {
   const tx = /^\/api\/v1\/CheckAccountTransaction\/(\d+)$/.exec(url.pathname);
   if (request.method === 'GET' && tx) {
     const st = { '5': '100', '6': '300', '7': '400', '8': '100' }[tx[1]] ?? '100';
-    data.objects = [{ id: tx[1], status: st, enshrined: tx[1] === '8' ? '2026-01-01T00:00:00+01:00' : null }];
+    data.objects = [{ id: tx[1], status: st, checkAccount: { id: '77', objectName: 'CheckAccount' }, enshrined: tx[1] === '8' ? '2026-01-01T00:00:00+01:00' : null }];
   }
   // Transaction logs: transaction 3 (booked) is linked to voucher 9 and invoice 4.
   if (request.method === 'GET' && url.pathname === '/api/v1/CheckAccountTransactionLog') {

@@ -33,12 +33,17 @@ async function loadAssignments(client: SevdeskClient, transactions: any[]): Prom
   const details = (objectName: string, id: string) => {
     const key = `${objectName}:${id}`;
     if (!detailCache.has(key)) {
-      const path = objectName === "Voucher" ? "/Voucher/{voucherId}" : objectName === "Invoice" ? "/Invoice/{invoiceId}" : undefined;
+      const routes: Record<string, [string, string]> = {
+        Voucher: ["/Voucher/{voucherId}", "voucherId"],
+        Invoice: ["/Invoice/{invoiceId}", "invoiceId"],
+        CheckAccountTransaction: ["/CheckAccountTransaction/{checkAccountTransactionId}", "checkAccountTransactionId"],
+      };
+      const route = Object.prototype.hasOwnProperty.call(routes, objectName) ? routes[objectName] : undefined;
       detailCache.set(
         key,
-        path
+        route
           ? raw
-              .GET(path, { params: { path: objectName === "Voucher" ? { voucherId: Number(id) } : { invoiceId: Number(id) } } })
+              .GET(route[0], { params: { path: { [route[1]]: Number(id) } } })
               .then(({ data }: any) => first(data))
               .catch(() => undefined)
           : Promise.resolve(undefined)
@@ -66,7 +71,20 @@ async function loadAssignments(client: SevdeskClient, transactions: any[]): Prom
       t.assignments = null;
       return;
     }
-    t.assignments = await Promise.all(
+    const transfers = await Promise.all(
+      (["targetTransaction", "sourceTransaction"] as const)
+        .filter((k) => t?.[k]?.id != null)
+        .map(async (k) => {
+          const other = await details("CheckAccountTransaction", String(t[k].id));
+          return {
+            type: "Transfer",
+            direction: k === "targetTransaction" ? "to" : "from",
+            transactionId: String(t[k].id),
+            checkAccountId: other?.checkAccount?.id,
+          };
+        })
+    );
+    const linked = await Promise.all(
       data.objects.map(async (log: any) => {
         const obj = log?.object ?? log?.voucher ?? log?.invoice ?? log?.creditNote;
         const objectName = String(obj?.objectName ?? "");
@@ -93,6 +111,7 @@ async function loadAssignments(client: SevdeskClient, transactions: any[]): Prom
         return entry;
       })
     );
+    t.assignments = [...transfers, ...linked];
   });
 
   const notes: string[] = [];
@@ -206,7 +225,15 @@ export const accountTools = {
         open: ["100"], linked: ["200"], private: ["300"], booked: ["400"], notBooked: ["100", "200", "300"],
       };
       const status = params.status ?? (params.isBooked === true ? "booked" : params.isBooked === false ? "open" : undefined);
-      const wanted = status ? new Set(STATUS[status]) : undefined;
+      const statusSet = status ? new Set(STATUS[status]) : undefined;
+      const sign = params.onlyCredit && !params.onlyDebit ? 1 : params.onlyDebit && !params.onlyCredit ? -1 : 0;
+      const wanted = statusSet || sign
+        ? {
+            has: (t: any) =>
+              (!statusSet || statusSet.has(String(t?.status))) &&
+              (!sign || Math.sign(Number(t?.amount)) === sign),
+          }
+        : undefined;
       const limit = params.limit ?? 100;
       const date = (v?: string) => (v === undefined ? undefined : /^\d+$/.test(v) ? Number(v) : v);
 
@@ -215,8 +242,7 @@ export const accountTools = {
         "checkAccount[objectName]": "CheckAccount",
         // sevdesk only understands isBooked=true; the other states are filtered below.
         isBooked: status === "booked" ? true : undefined,
-        onlyCredit: params.onlyCredit,
-        onlyDebit: params.onlyDebit,
+        // onlyCredit/onlyDebit are NOT passed to sevdesk: it treats them inverted (verified live). Filtered below by sign.
         startDate: date(params.startDate),
         endDate: date(params.endDate),
         paymtPurpose: params.paymtPurpose,
@@ -245,7 +271,7 @@ export const accountTools = {
         for (const t of page) {
           offset++;
           consumed++;
-          if (wanted.has(String(t?.status))) {
+          if (wanted.has(t)) {
             objects.push(t);
             if (objects.length >= limit) break;
           }
