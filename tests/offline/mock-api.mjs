@@ -13,6 +13,12 @@ globalThis.fetch = async input => {
   if (url.pathname.endsWith('/Contact/999')) {
     return Response.json({ message: 'Synthetic provider error' }, { status: 400 });
   }
+  // Transaction lists: 7 synthetic transactions with mixed status, honouring limit/offset.
+  if (request.method === 'GET' && url.pathname === '/api/v1/CheckAccountTransaction') {
+    const all = ['100', '300', '400', '100', '200', '100', '400'].map((status, i) => ({ id: String(i + 1), status }));
+    const off = Number(url.searchParams.get('offset') ?? 0), lim = Number(url.searchParams.get('limit') ?? 100);
+    data.objects = all.slice(off, off + lim);
+  }
   // Voucher lookups carry creditDebit: voucher 2 is a revenue voucher (D), all others are expenses (C).
   const voucher = /^\/api\/v1\/Voucher\/(\d+)$/.exec(url.pathname);
   if (request.method === 'GET' && voucher) data.objects = [{ id: voucher[1], creditDebit: voucher[1] === '2' ? 'D' : 'C' }];

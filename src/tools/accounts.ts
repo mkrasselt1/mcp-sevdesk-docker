@@ -60,41 +60,95 @@ export const accountTools = {
   },
 
   list_transactions: {
-    description: "List all transactions of a check account",
+    description:
+      "List transactions of a check account. To find transactions that still need to be booked/assigned use status=\"open\" " +
+      "(sevdesk status 100). Status filtering is done by this server because sevdesk only supports filtering for booked transactions.",
     inputSchema: z.object({
       checkAccountId: z.number().int().positive().describe("The ID of the check account"),
-      startDate: z.string().max(1000).optional().describe("Filter by start date (Unix timestamp)"),
-      endDate: z.string().max(1000).optional().describe("Filter by end date (Unix timestamp)"),
+      status: z
+        .enum(["open", "linked", "private", "booked", "notBooked"])
+        .optional()
+        .describe("open = not yet booked/assigned (100), linked (200), private (300), booked (400), notBooked = everything except booked"),
+      isBooked: z.boolean().optional().describe("Deprecated: true = status booked, false = status open"),
+      onlyCredit: z.boolean().optional().describe("Only incoming payments"),
+      onlyDebit: z.boolean().optional().describe("Only outgoing payments"),
+      startDate: z.string().max(40).optional().describe("Only transactions from this date on (YYYY-MM-DD or Unix timestamp)"),
+      endDate: z.string().max(40).optional().describe("Only transactions up to this date (YYYY-MM-DD or Unix timestamp)"),
       paymtPurpose: z.string().max(1000).optional().describe("Filter by payment purpose"),
-      isBooked: z.boolean().optional().describe("Filter by booked status"),
-      limit: z.number().int().min(1).max(1000).optional().describe("Limit the number of results"),
-      offset: z.number().int().min(0).optional().describe("Skip a number of results"),
+      payeePayerName: z.string().max(1000).optional().describe("Filter by payee/payer name"),
+      limit: z.number().int().min(1).max(1000).optional().describe("Maximum number of results (default 100)"),
+      offset: z.number().int().min(0).optional().describe("Skip this many sevdesk results (use nextOffset from a previous call)"),
     }),
     handler: async (client: SevdeskClient, params: {
       checkAccountId: number;
+      status?: "open" | "linked" | "private" | "booked" | "notBooked";
+      isBooked?: boolean;
+      onlyCredit?: boolean;
+      onlyDebit?: boolean;
       startDate?: string;
       endDate?: string;
       paymtPurpose?: string;
-      isBooked?: boolean;
+      payeePayerName?: string;
       limit?: number;
       offset?: number;
     }) => {
-      const { data, error } = await client.GET("/CheckAccountTransaction", {
-        params: {
-          query: {
-            "checkAccount[id]": params.checkAccountId,
-            "checkAccount[objectName]": "CheckAccount",
-            startDate: params.startDate ? Number(params.startDate) : undefined,
-            endDate: params.endDate ? Number(params.endDate) : undefined,
-            paymtPurpose: params.paymtPurpose,
-            isBooked: params.isBooked,
-            limit: params.limit,
-            offset: params.offset,
-          } as any,
-        },
-      });
-      if (error) throw new Error(JSON.stringify(error));
-      return data;
+      const STATUS: Record<string, string[]> = {
+        open: ["100"], linked: ["200"], private: ["300"], booked: ["400"], notBooked: ["100", "200", "300"],
+      };
+      const status = params.status ?? (params.isBooked === true ? "booked" : params.isBooked === false ? "open" : undefined);
+      const wanted = status ? new Set(STATUS[status]) : undefined;
+      const limit = params.limit ?? 100;
+      const date = (v?: string) => (v === undefined ? undefined : /^\d+$/.test(v) ? Number(v) : v);
+
+      const baseQuery = {
+        "checkAccount[id]": params.checkAccountId,
+        "checkAccount[objectName]": "CheckAccount",
+        // sevdesk only understands isBooked=true; the other states are filtered below.
+        isBooked: status === "booked" ? true : undefined,
+        onlyCredit: params.onlyCredit,
+        onlyDebit: params.onlyDebit,
+        startDate: date(params.startDate),
+        endDate: date(params.endDate),
+        paymtPurpose: params.paymtPurpose,
+        payeePayerName: params.payeePayerName,
+      };
+
+      // Page through sevdesk until enough matching transactions are collected (bounded scan).
+      const PAGE = wanted ? 500 : limit;
+      const MAX_SCAN = 5000;
+      let offset = params.offset ?? 0;
+      let scanned = 0;
+      const objects: any[] = [];
+      let exhausted = false;
+      while (objects.length < limit && scanned < MAX_SCAN) {
+        const { data, error } = await client.GET("/CheckAccountTransaction", {
+          params: { query: { ...baseQuery, limit: PAGE, offset } as any },
+        });
+        if (error) throw new Error(JSON.stringify(error));
+        const page: any[] = Array.isArray((data as any)?.objects) ? (data as any).objects : [];
+        if (!wanted) return data; // no client-side filtering needed: pass sevdesk's answer through unchanged
+        let consumed = 0;
+        for (const t of page) {
+          offset++;
+          consumed++;
+          if (wanted.has(String(t?.status))) {
+            objects.push(t);
+            if (objects.length >= limit) break;
+          }
+        }
+        scanned += consumed;
+        // Only "exhausted" if the last sevdesk page was short and fully consumed.
+        if (page.length < PAGE && consumed === page.length) {
+          exhausted = true;
+          break;
+        }
+      }
+      return {
+        objects,
+        status,
+        returned: objects.length,
+        ...(exhausted ? {} : { nextOffset: offset, note: "More transactions may exist; call again with offset=nextOffset." }),
+      };
     },
   },
 

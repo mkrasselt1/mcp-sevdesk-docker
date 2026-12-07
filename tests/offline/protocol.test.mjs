@@ -35,7 +35,7 @@ const cases = [
   ['list_check_accounts', {}, 'GET', '/CheckAccount'],
   ['get_check_account', { checkAccountId: 1 }, 'GET', '/CheckAccount/1'],
   ['get_check_account_balance', { checkAccountId: 1, date: '1700000000' }, 'GET', '/CheckAccount/1/getBalanceAtDate'],
-  ['list_transactions', { checkAccountId: 1, isBooked: false }, 'GET', '/CheckAccountTransaction'],
+  ['list_transactions', { checkAccountId: 1 }, 'GET', '/CheckAccountTransaction'],
   ['get_transaction', { transactionId: 1 }, 'GET', '/CheckAccountTransaction/1'],
   ['create_transaction', { checkAccountId: 1, amount: 10, valueDate: '2026-01-01' }, 'POST', '/CheckAccountTransaction'],
   ['list_parts', {}, 'GET', '/Part'],
@@ -78,7 +78,6 @@ test('all 34 tools preserve discovery and authenticated HTTP dispatch after the 
     if (name === 'upload_voucher_file') assert.deepEqual(result.body, { content: args.base64Content, filename: 'fixture.pdf', base64: true, creditDebit: 'C' });
     if (name === 'update_part') assert.deepEqual(result.body, { stock: 0, stockEnabled: false, priceNet: '0' });
     if (name === 'create_part') assert.equal(result.body.priceGross, '12.5');
-    if (name === 'list_transactions') assert.equal(result.query.isBooked, 'false');
   }
 });
 
@@ -167,4 +166,20 @@ test('book_voucher derives the sign from the voucher type', async t => {
   assert.equal(expense.body.type, 'FULL_PAYMENT');
   assert.equal((await book(2, 50)).body.amount, 50);
   await assert.rejects(client.callTool({ name: 'book_voucher', arguments: { voucherId: 1, amount: -5, date: '2026-12-07', type: 'N', checkAccountId: 1 } }), /Invalid parameters/);
+});
+
+test('list_transactions filters by status client-side, since sevdesk ignores isBooked=false', async t => {
+  const client = await connect(t);
+  const list = async args => JSON.parse((await client.callTool({ name: 'list_transactions', arguments: { checkAccountId: 1, ...args } })).content[0].text);
+  const open = await list({ status: 'open' });
+  assert.deepEqual(open.objects.map(x => x.id), ['1', '4', '6']);
+  assert.equal(open.nextOffset, undefined);
+  assert.deepEqual((await list({ isBooked: false })).objects.map(x => x.id), ['1', '4', '6']);
+  assert.deepEqual((await list({ status: 'notBooked' })).objects.map(x => x.id), ['1', '2', '4', '5', '6']);
+  const page = await list({ status: 'open', limit: 2 });
+  assert.deepEqual(page.objects.map(x => x.id), ['1', '4']);
+  assert.equal(page.nextOffset, 4);
+  assert.deepEqual((await list({ status: 'open', offset: page.nextOffset })).objects.map(x => x.id), ['6']);
+  const booked = await list({ status: 'booked' });
+  assert.equal(booked.objects.every(x => x.status === '400'), true);
 });
