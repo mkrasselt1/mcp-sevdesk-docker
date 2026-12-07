@@ -168,6 +168,41 @@ export const accountTools = {
     },
   },
 
+  set_transaction_private: {
+    description:
+      "Mark a bank transaction as private (Privatentnahme/-einlage, sevdesk status 300) or undo it (back to open, status 100). " +
+      "Only open transactions can be marked private and only private ones can be reset; booked, linked or enshrined transactions are refused.",
+    inputSchema: z.object({
+      transactionId: z.number().int().positive().describe("The ID of the transaction"),
+      private: z.boolean().optional().describe("true (default) = mark as private, false = reset private transaction to open"),
+    }),
+    handler: async (client: SevdeskClient, params: { transactionId: number; private?: boolean }) => {
+      const makePrivate = params.private ?? true;
+      const { data: current, error: getError } = await client.GET("/CheckAccountTransaction/{checkAccountTransactionId}", {
+        params: { path: { checkAccountTransactionId: params.transactionId } },
+      });
+      if (getError) throw new Error(JSON.stringify(getError));
+      const tx = (current as any)?.objects?.[0] ?? (current as any)?.objects;
+      const status = String(tx?.status ?? "");
+      if (!status) throw new Error(`Transaction ${params.transactionId} not found`);
+      if (tx?.enshrined) throw new Error("Transaction is enshrined (festgeschrieben) and cannot be changed");
+      const from = makePrivate ? "100" : "300";
+      if (status !== from) {
+        const names: Record<string, string> = { "100": "open", "200": "linked", "300": "private", "350": "auto-booked", "400": "booked" };
+        throw new Error(
+          `Transaction ${params.transactionId} is ${names[status] ?? status}; ` +
+            (makePrivate ? "only open transactions can be marked private" : "only private transactions can be reset to open")
+        );
+      }
+      const { data, error } = await client.PUT("/CheckAccountTransaction/{checkAccountTransactionId}", {
+        params: { path: { checkAccountTransactionId: params.transactionId } },
+        body: { status: makePrivate ? 300 : 100 } as any,
+      });
+      if (error) throw new Error(JSON.stringify(error));
+      return data;
+    },
+  },
+
   create_transaction: {
     description: "Create a new transaction in a check account",
     inputSchema: z.object({

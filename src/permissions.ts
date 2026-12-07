@@ -15,7 +15,7 @@ export const SCOPES = {
   },
   "sevdesk:booking": {
     label: "Buchen & Stornieren",
-    description: "Rechnungen/Belege als bezahlt buchen, Rechnungen stornieren oder als versendet festschreiben, Bankumsätze anlegen",
+    description: "Rechnungen/Belege als bezahlt buchen, Rechnungen stornieren oder als versendet festschreiben, Bankumsätze anlegen oder als privat markieren",
   },
   "sevdesk:email": {
     label: "E-Mails versenden",
@@ -69,6 +69,7 @@ export const TOOL_SCOPES = {
   list_transactions: "sevdesk:read",
   get_transaction: "sevdesk:read",
   create_transaction: "sevdesk:booking",
+  set_transaction_private: "sevdesk:booking",
   // parts
   list_parts: "sevdesk:read",
   get_part: "sevdesk:read",

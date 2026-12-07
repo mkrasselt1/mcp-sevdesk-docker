@@ -37,6 +37,7 @@ const cases = [
   ['get_check_account_balance', { checkAccountId: 1, date: '1700000000' }, 'GET', '/CheckAccount/1/getBalanceAtDate'],
   ['list_transactions', { checkAccountId: 1 }, 'GET', '/CheckAccountTransaction'],
   ['get_transaction', { transactionId: 1 }, 'GET', '/CheckAccountTransaction/1'],
+  ['set_transaction_private', { transactionId: 5 }, 'PUT', '/CheckAccountTransaction/5'],
   ['create_transaction', { checkAccountId: 1, amount: 10, valueDate: '2026-01-01' }, 'POST', '/CheckAccountTransaction'],
   ['list_parts', {}, 'GET', '/Part'],
   ['get_part', { partId: 1 }, 'GET', '/Part/1'],
@@ -51,7 +52,7 @@ const cases = [
   ['list_tag_relations', {}, 'GET', '/TagRelation'],
 ];
 
-test('all 34 tools preserve discovery and authenticated HTTP dispatch after the Zod update', async t => {
+test('all 35 tools preserve discovery and authenticated HTTP dispatch after the Zod update', async t => {
   const client = await connect(t);
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(x => x.name).sort(), cases.map(x => x[0]).sort());
@@ -182,4 +183,18 @@ test('list_transactions filters by status client-side, since sevdesk ignores isB
   assert.deepEqual((await list({ status: 'open', offset: page.nextOffset })).objects.map(x => x.id), ['6']);
   const booked = await list({ status: 'booked' });
   assert.equal(booked.objects.every(x => x.status === '400'), true);
+});
+
+test('set_transaction_private only changes open <-> private', async t => {
+  const client = await connect(t);
+  const call = args => client.callTool({ name: 'set_transaction_private', arguments: args });
+  const ok = JSON.parse((await call({ transactionId: 5 })).content[0].text);
+  assert.deepEqual([ok.method, ok.body], ['PUT', { status: 300 }]);
+  const undo = JSON.parse((await call({ transactionId: 6, private: false })).content[0].text);
+  assert.deepEqual(undo.body, { status: 100 });
+  for (const [args, re] of [[{ transactionId: 7 }, /booked/], [{ transactionId: 6 }, /private/], [{ transactionId: 5, private: false }, /open/], [{ transactionId: 8 }, /enshrined/]]) {
+    const r = await call(args);
+    assert.equal(r.isError, true, JSON.stringify(args));
+    assert.match(r.content[0].text, re);
+  }
 });

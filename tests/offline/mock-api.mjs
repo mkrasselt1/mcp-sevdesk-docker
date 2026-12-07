@@ -19,6 +19,12 @@ globalThis.fetch = async input => {
     const off = Number(url.searchParams.get('offset') ?? 0), lim = Number(url.searchParams.get('limit') ?? 100);
     data.objects = all.slice(off, off + lim);
   }
+  // Single transaction lookup: id 5 is open, 6 is private, 7 is booked, 8 is enshrined-open.
+  const tx = /^\/api\/v1\/CheckAccountTransaction\/(\d+)$/.exec(url.pathname);
+  if (request.method === 'GET' && tx) {
+    const st = { '5': '100', '6': '300', '7': '400', '8': '100' }[tx[1]] ?? '100';
+    data.objects = [{ id: tx[1], status: st, enshrined: tx[1] === '8' ? '2026-01-01T00:00:00+01:00' : null }];
+  }
   // Voucher lookups carry creditDebit: voucher 2 is a revenue voucher (D), all others are expenses (C).
   const voucher = /^\/api\/v1\/Voucher\/(\d+)$/.exec(url.pathname);
   if (request.method === 'GET' && voucher) data.objects = [{ id: voucher[1], creditDebit: voucher[1] === '2' ? 'D' : 'C' }];

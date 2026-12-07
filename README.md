@@ -98,6 +98,7 @@ SEVDESK_API_TOKEN="dein-token" npm start
 | `list_transactions` | Transaktionen auflisten |
 | `get_transaction` | Einzelne Transaktion abrufen |
 | `create_transaction` | Neue Transaktion erstellen |
+| `set_transaction_private` | Umsatz als privat markieren bzw. zurück auf offen setzen |
 
 ### Artikel
 
@@ -145,7 +146,7 @@ Im Mandanten-Modus:
 |-------|-------|
 | `sevdesk:read` | alle `list_*` / `get_*` Tools |
 | `sevdesk:write` | Kontakte/Artikel/Tags anlegen und ändern, Belegdatei hochladen |
-| `sevdesk:booking` | `book_invoice`, `book_voucher`, `cancel_invoice`, `mark_invoice_as_sent`, `create_transaction` |
+| `sevdesk:booking` | `book_invoice`, `book_voucher`, `cancel_invoice`, `mark_invoice_as_sent`, `create_transaction`, `set_transaction_private` |
 | `sevdesk:email` | `send_invoice_by_email` |
 | `sevdesk:delete` | `delete_contact`, `delete_tag` |
 
@@ -188,8 +189,8 @@ Nach Änderungen an `users.json`: Container neu starten oder `docker kill -s HUP
 
 ```bash
 docker login
-docker build -t mkrasselt1/mcp-sevdesk:1.2.2 -t mkrasselt1/mcp-sevdesk:latest .
-docker push mkrasselt1/mcp-sevdesk:1.2.2
+docker build -t mkrasselt1/mcp-sevdesk:1.3.0 -t mkrasselt1/mcp-sevdesk:latest .
+docker push mkrasselt1/mcp-sevdesk:1.3.0
 docker push mkrasselt1/mcp-sevdesk:latest
 ```
 
@@ -223,7 +224,7 @@ Dieser Server basiert auf der offiziellen sevdesk API v1. Weitere Informationen 
 
 ## Offline-Prüfungen
 
-Nach `npm ci --ignore-scripts` und `npm run generate-types` führt `npm run test:offline` Build und MCP-Protokolltests aus. Alle 34 Tools werden mit synthetischem Token und abgefangenem HTTP geprüft, einschließlich Schreibaktionen, ungültigen Eingaben und API-Fehlern. Es werden keine echten Kontakte, Rechnungen oder Buchungen verändert und keine E-Mails versandt.
+Nach `npm ci --ignore-scripts` und `npm run generate-types` führt `npm run test:offline` Build und MCP-Protokolltests aus. Alle 35 Tools werden mit synthetischem Token und abgefangenem HTTP geprüft, einschließlich Schreibaktionen, ungültigen Eingaben und API-Fehlern. Es werden keine echten Kontakte, Rechnungen oder Buchungen verändert und keine E-Mails versandt.
 
 CI prüft dies unter Node 22 und 24 sowie mit `npm audit --audit-level=moderate`. `npm test` bleibt die bestehende Integrationstestsuite; ihre Tests werden ohne `SEVDESK_API_TOKEN` übersprungen und ersetzen keine Offline-Prüfung.
 
