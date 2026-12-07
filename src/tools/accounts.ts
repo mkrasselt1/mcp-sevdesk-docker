@@ -1,6 +1,109 @@
 import { z } from "zod";
 import type { SevdeskClient } from "../client.js";
 
+
+/** Transaction states that can carry links to vouchers/invoices (linked, auto-booked, booked). */
+const LINKABLE_STATUS = new Set(["200", "350", "400"]);
+const MAX_ASSIGNMENT_LOOKUPS = 50;
+
+async function pool<T, R>(items: T[], size: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let i = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(size, items.length) }, async () => {
+      while (i < items.length) {
+        const idx = i++;
+        out[idx] = await fn(items[idx]);
+      }
+    })
+  );
+  return out;
+}
+
+const first = (data: any) => (Array.isArray(data?.objects) ? data.objects[0] : data?.objects);
+
+/**
+ * Looks up which vouchers / invoices / credit notes a bank transaction is booked on.
+ * Uses sevdesk's CheckAccountTransactionLog (not part of the bundled OpenAPI spec), so the result is
+ * parsed defensively; on unexpected responses the transaction is returned with an explanatory note.
+ */
+async function loadAssignments(client: SevdeskClient, transactions: any[]): Promise<{ note?: string }> {
+  const raw = client as any;
+  const detailCache = new Map<string, Promise<any>>();
+  const details = (objectName: string, id: string) => {
+    const key = `${objectName}:${id}`;
+    if (!detailCache.has(key)) {
+      const path = objectName === "Voucher" ? "/Voucher/{voucherId}" : objectName === "Invoice" ? "/Invoice/{invoiceId}" : undefined;
+      detailCache.set(
+        key,
+        path
+          ? raw
+              .GET(path, { params: { path: objectName === "Voucher" ? { voucherId: Number(id) } : { invoiceId: Number(id) } } })
+              .then(({ data }: any) => first(data))
+              .catch(() => undefined)
+          : Promise.resolve(undefined)
+      );
+    }
+    return detailCache.get(key)!;
+  };
+
+  const candidates = transactions.filter((t) => LINKABLE_STATUS.has(String(t?.status)));
+  for (const t of transactions) if (!LINKABLE_STATUS.has(String(t?.status))) t.assignments = [];
+  const todo = candidates.slice(0, MAX_ASSIGNMENT_LOOKUPS);
+  let failures = 0;
+
+  await pool(todo, 4, async (t) => {
+    const { data, error } = await raw.GET("/CheckAccountTransactionLog", {
+      params: {
+        query: {
+          "checkAccountTransaction[id]": Number(t.id),
+          "checkAccountTransaction[objectName]": "CheckAccountTransaction",
+        },
+      },
+    });
+    if (error || !Array.isArray(data?.objects)) {
+      failures++;
+      t.assignments = null;
+      return;
+    }
+    t.assignments = await Promise.all(
+      data.objects.map(async (log: any) => {
+        const obj = log?.object ?? log?.voucher ?? log?.invoice ?? log?.creditNote;
+        const objectName = String(obj?.objectName ?? "");
+        const id = obj?.id != null ? String(obj.id) : "";
+        const entry: Record<string, unknown> = {
+          type: objectName || "unknown",
+          id,
+          amount: log?.amount ?? log?.amountPayed ?? log?.ammount,
+          bookingDate: log?.bookingDate ?? log?.create,
+        };
+        if (!objectName) entry.raw = JSON.stringify(log).slice(0, 400);
+        const d = id && objectName ? await details(objectName, id) : undefined;
+        if (d && objectName === "Voucher") {
+          Object.assign(entry, {
+            supplierName: d.supplierName, description: d.description, voucherDate: d.voucherDate,
+            sumGross: d.sumGross, creditDebit: d.creditDebit, status: d.status,
+          });
+        } else if (d && objectName === "Invoice") {
+          Object.assign(entry, {
+            invoiceNumber: d.invoiceNumber, invoiceDate: d.invoiceDate, sumGross: d.sumGross,
+            status: d.status, contactName: d.addressName ?? d.address?.split?.("\n")?.[0],
+          });
+        }
+        return entry;
+      })
+    );
+  });
+
+  const notes: string[] = [];
+  if (candidates.length > todo.length) {
+    notes.push(`Assignments were looked up for the first ${MAX_ASSIGNMENT_LOOKUPS} linked/booked transactions only.`);
+    for (const t of candidates.slice(MAX_ASSIGNMENT_LOOKUPS)) t.assignments = undefined;
+  }
+  if (failures) notes.push(`Assignments could not be loaded for ${failures} transaction(s) (sevdesk CheckAccountTransactionLog unavailable).`);
+  return notes.length ? { note: notes.join(" ") } : {};
+}
+
 export const accountTools = {
   list_check_accounts: {
     description: "List all check accounts (bank accounts) from sevdesk",
@@ -62,7 +165,8 @@ export const accountTools = {
   list_transactions: {
     description:
       "List transactions of a check account. To find transactions that still need to be booked/assigned use status=\"open\" " +
-      "(sevdesk status 100). Status filtering is done by this server because sevdesk only supports filtering for booked transactions.",
+      "(sevdesk status 100). Status filtering is done by this server because sevdesk only supports filtering for booked transactions. " +
+      "Each transaction gets an 'assignments' list with the vouchers/invoices it is booked on (supplier, number, amount).",
     inputSchema: z.object({
       checkAccountId: z.number().int().positive().describe("The ID of the check account"),
       status: z
@@ -78,6 +182,10 @@ export const accountTools = {
       payeePayerName: z.string().max(1000).optional().describe("Filter by payee/payer name"),
       limit: z.number().int().min(1).max(1000).optional().describe("Maximum number of results (default 100)"),
       offset: z.number().int().min(0).optional().describe("Skip this many sevdesk results (use nextOffset from a previous call)"),
+      includeAssignments: z
+        .boolean()
+        .optional()
+        .describe("Add the vouchers/invoices each transaction is booked on (field 'assignments'; default true)"),
     }),
     handler: async (client: SevdeskClient, params: {
       checkAccountId: number;
@@ -91,7 +199,9 @@ export const accountTools = {
       payeePayerName?: string;
       limit?: number;
       offset?: number;
+      includeAssignments?: boolean;
     }) => {
+      const withAssignments = params.includeAssignments ?? true;
       const STATUS: Record<string, string[]> = {
         open: ["100"], linked: ["200"], private: ["300"], booked: ["400"], notBooked: ["100", "200", "300"],
       };
@@ -126,7 +236,11 @@ export const accountTools = {
         });
         if (error) throw new Error(JSON.stringify(error));
         const page: any[] = Array.isArray((data as any)?.objects) ? (data as any).objects : [];
-        if (!wanted) return data; // no client-side filtering needed: pass sevdesk's answer through unchanged
+        if (!wanted) {
+          // no status filter: pass sevdesk's page through, enriched with assignments
+          const extra = withAssignments ? await loadAssignments(client, page) : {};
+          return { ...(data as object), ...extra };
+        }
         let consumed = 0;
         for (const t of page) {
           offset++;
@@ -143,17 +257,19 @@ export const accountTools = {
           break;
         }
       }
+      const extra = withAssignments ? await loadAssignments(client, objects) : {};
       return {
         objects,
         status,
         returned: objects.length,
+        ...extra,
         ...(exhausted ? {} : { nextOffset: offset, note: "More transactions may exist; call again with offset=nextOffset." }),
       };
     },
   },
 
   get_transaction: {
-    description: "Get a specific transaction by ID",
+    description: "Get a specific transaction by ID, including the vouchers/invoices it is booked on ('assignments')",
     inputSchema: z.object({
       transactionId: z.number().int().positive().describe("The ID of the transaction"),
     }),
@@ -164,7 +280,9 @@ export const accountTools = {
         },
       });
       if (error) throw new Error(JSON.stringify(error));
-      return data;
+      const objects = Array.isArray((data as any)?.objects) ? (data as any).objects : [];
+      const extra = await loadAssignments(client, objects);
+      return { ...(data as object), ...extra };
     },
   },
 

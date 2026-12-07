@@ -198,3 +198,17 @@ test('set_transaction_private only changes open <-> private', async t => {
     assert.match(r.content[0].text, re);
   }
 });
+
+test('transactions include the vouchers/invoices they are booked on', async t => {
+  const client = await connect(t);
+  const res = JSON.parse((await client.callTool({ name: 'list_transactions', arguments: { checkAccountId: 1, status: 'booked' } })).content[0].text);
+  const tx3 = res.objects.find(x => x.id === '3');
+  assert.deepEqual(tx3.assignments.map(a => [a.type, a.id, a.amount]), [['Voucher', '9', '-11.90'], ['Invoice', '4', '50']]);
+  assert.equal(tx3.assignments[0].supplierName, 'Lieferant 9');
+  assert.equal(tx3.assignments[1].invoiceNumber, 'RE-4');
+  assert.deepEqual(res.objects.find(x => x.id === '7').assignments, []);
+  const open = JSON.parse((await client.callTool({ name: 'list_transactions', arguments: { checkAccountId: 1, status: 'open' } })).content[0].text);
+  assert.ok(open.objects.every(x => Array.isArray(x.assignments) && x.assignments.length === 0));
+  const none = JSON.parse((await client.callTool({ name: 'list_transactions', arguments: { checkAccountId: 1, status: 'booked', includeAssignments: false } })).content[0].text);
+  assert.equal(none.objects[0].assignments, undefined);
+});

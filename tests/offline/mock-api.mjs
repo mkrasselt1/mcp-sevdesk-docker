@@ -25,8 +25,18 @@ globalThis.fetch = async input => {
     const st = { '5': '100', '6': '300', '7': '400', '8': '100' }[tx[1]] ?? '100';
     data.objects = [{ id: tx[1], status: st, enshrined: tx[1] === '8' ? '2026-01-01T00:00:00+01:00' : null }];
   }
+  // Transaction logs: transaction 3 (booked) is linked to voucher 9 and invoice 4.
+  if (request.method === 'GET' && url.pathname === '/api/v1/CheckAccountTransactionLog') {
+    const txId = url.searchParams.get('checkAccountTransaction[id]');
+    data.objects = txId === '3' ? [
+      { id: 'l1', object: { id: '9', objectName: 'Voucher' }, amount: '-11.90' },
+      { id: 'l2', object: { id: '4', objectName: 'Invoice' }, amount: '50' },
+    ] : [];
+  }
+  const inv = /^\/api\/v1\/Invoice\/(\d+)$/.exec(url.pathname);
+  if (request.method === 'GET' && inv) data.objects = [{ id: inv[1], invoiceNumber: 'RE-' + inv[1], sumGross: '50', status: '1000', addressName: 'Kunde GmbH' }];
   // Voucher lookups carry creditDebit: voucher 2 is a revenue voucher (D), all others are expenses (C).
   const voucher = /^\/api\/v1\/Voucher\/(\d+)$/.exec(url.pathname);
-  if (request.method === 'GET' && voucher) data.objects = [{ id: voucher[1], creditDebit: voucher[1] === '2' ? 'D' : 'C' }];
+  if (request.method === 'GET' && voucher) data.objects = [{ id: voucher[1], creditDebit: voucher[1] === '2' ? 'D' : 'C', supplierName: 'Lieferant ' + voucher[1], sumGross: '11.90' }];
   return Response.json(data);
 };

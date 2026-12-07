@@ -189,8 +189,8 @@ Nach Änderungen an `users.json`: Container neu starten oder `docker kill -s HUP
 
 ```bash
 docker login
-docker build -t mkrasselt1/mcp-sevdesk:1.3.0 -t mkrasselt1/mcp-sevdesk:latest .
-docker push mkrasselt1/mcp-sevdesk:1.3.0
+docker build -t mkrasselt1/mcp-sevdesk:1.4.0 -t mkrasselt1/mcp-sevdesk:latest .
+docker push mkrasselt1/mcp-sevdesk:1.4.0
 docker push mkrasselt1/mcp-sevdesk:latest
 ```
 
