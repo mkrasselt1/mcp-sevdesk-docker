@@ -2,7 +2,7 @@
 # danach unter "Hosting & DNS → Docker Proxy Rules" die Domain auf Port 3000 des Containers leiten.
 services:
   mcp-sevdesk:
-    image: ${MCP_IMAGE:-ghcr.io/mkrasselt1/mcp-sevdesk-docker:latest}   # oder DOCKERHUB_USER/mcp-sevdesk:latest
+    image: ${MCP_IMAGE:-mkrasselt1/mcp-sevdesk:latest}   # oder ghcr.io/mkrasselt1/mcp-sevdesk-docker:latest
     # build: .            # alternativ direkt auf dem Server bauen
     container_name: mcp-sevdesk
     restart: unless-stopped

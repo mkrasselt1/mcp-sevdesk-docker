@@ -152,7 +152,7 @@ sonst ihren eigenen `sevdesk_token`. Eine Passwortänderung macht bestehende Tok
 Passwort-Hash erzeugen:
 
 ```bash
-docker run --rm -it DOCKERHUB_USER/mcp-sevdesk node dist/cli/hash-password.js
+docker run --rm -it mkrasselt1/mcp-sevdesk node dist/cli/hash-password.js
 ```
 
 Nach Änderungen an `users.json`: Container neu starten oder `docker kill -s HUP mcp-sevdesk`.
@@ -161,19 +161,19 @@ Nach Änderungen an `users.json`: Container neu starten oder `docker kill -s HUP
 
 ```bash
 docker login
-docker build -t DOCKERHUB_USER/mcp-sevdesk:1.1.0 -t DOCKERHUB_USER/mcp-sevdesk:latest .
-docker push DOCKERHUB_USER/mcp-sevdesk:1.1.0
-docker push DOCKERHUB_USER/mcp-sevdesk:latest
+docker build -t mkrasselt1/mcp-sevdesk:1.1.0 -t mkrasselt1/mcp-sevdesk:latest .
+docker push mkrasselt1/mcp-sevdesk:1.1.0
+docker push mkrasselt1/mcp-sevdesk:latest
 ```
 
-`DOCKERHUB_USER` durch den eigenen Docker-Hub-Namen ersetzen. Das Image enthält keine Secrets – alle Zugangsdaten
+Das Image enthält keine Secrets – alle Zugangsdaten
 kommen erst zur Laufzeit über Umgebungsvariablen. Alternativ baut der GitHub-Workflow `docker.yml` automatisch nach GHCR
 (`ghcr.io/mkrasselt1/mcp-sevdesk-docker`).
 
 ### Deployment in Plesk
 
 1. **Subdomain** anlegen, z. B. `sevdesk-mcp.example.de`, und ein Let's-Encrypt-Zertifikat aktivieren.
-2. **Plesk → Docker → Image suchen**: `DOCKERHUB_USER/mcp-sevdesk` → *Ausführen*. In den Container-Einstellungen:
+2. **Plesk → Docker → Image suchen**: `mkrasselt1/mcp-sevdesk` → *Ausführen*. In den Container-Einstellungen:
    - **Automatischer Start nach Neustart:** an
    - **Portzuordnung:** „Automatische Portzuordnung“ **aus**, manuell `3000` → externer Port z. B. `3000`
      und Haken bei **„Nur lokal verfügbar“** bzw. an `127.0.0.1` binden – der Port darf nicht öffentlich erreichbar sein
