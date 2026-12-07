@@ -49,7 +49,7 @@ export function createMcpServer(client: SevdeskClient, scopes: readonly Scope[])
   const allowed = new Set<string>(toolsForScopes(scopes));
 
   const server = new Server(
-    { name: "mcp-sevdesk", version: "1.2.0" },
+    { name: "mcp-sevdesk", version: "1.2.1" },
     { capabilities: { tools: {} } }
   );
 

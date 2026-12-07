@@ -13,5 +13,8 @@ globalThis.fetch = async input => {
   if (url.pathname.endsWith('/Contact/999')) {
     return Response.json({ message: 'Synthetic provider error' }, { status: 400 });
   }
+  // Voucher lookups carry creditDebit: voucher 2 is a revenue voucher (D), all others are expenses (C).
+  const voucher = /^\/api\/v1\/Voucher\/(\d+)$/.exec(url.pathname);
+  if (request.method === 'GET' && voucher) data.objects = [{ id: voucher[1], creditDebit: voucher[1] === '2' ? 'D' : 'C' }];
   return Response.json(data);
 };

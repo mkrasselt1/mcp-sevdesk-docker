@@ -6,7 +6,7 @@ export const voucherTools = {
     description: "List all vouchers (receipts/expenses) from sevdesk",
     inputSchema: z.object({
       status: z.enum(["50", "100", "1000"]).optional().describe("Voucher status: 50=Draft, 100=Unpaid, 1000=Paid"),
-      creditDebit: z.enum(["C", "D"]).optional().describe("C=Credit (income), D=Debit (expense)"),
+      creditDebit: z.enum(["C", "D"]).optional().describe("C = expense voucher (you bought something), D = revenue voucher (you sold something)"),
       descriptionLike: z.string().max(1000).optional().describe("Filter by description (partial match)"),
       startDate: z.string().max(1000).optional().describe("Filter by start date (Unix timestamp)"),
       endDate: z.string().max(1000).optional().describe("Filter by end date (Unix timestamp)"),
@@ -57,12 +57,12 @@ export const voucherTools = {
   },
 
   book_voucher: {
-    description: "Book a voucher (mark it as paid)",
+    description: "Book a payment on a voucher (mark it as (partially) paid). Always pass the paid amount as a POSITIVE number – the sign is set automatically: expense vouchers (creditDebit C, outgoing payment) are booked as negative amounts, revenue vouchers (D) as positive.",
     inputSchema: z.object({
       voucherId: z.number().int().positive().describe("The ID of the voucher to book"),
-      amount: z.number().positive().max(1e9).describe("Amount to book"),
-      date: z.string().regex(/^\d{9,11}$/).describe("Booking date (Unix timestamp)"),
-      type: z.enum(["N", "CB", "CF", "O", "OF", "MF", "C"]).describe("Booking type: N=Normal, CB=Cash discount, etc."),
+      amount: z.number().positive().max(1e9).describe("Paid amount as a positive number (sign is derived from the voucher type)"),
+      date: z.string().regex(/^(\d{9,11}|\d{4}-\d{2}-\d{2}([T ][0-9:.]+(Z|[+-]\d{2}:?\d{2})?)?)$/).describe("Booking date: YYYY-MM-DD or Unix timestamp"),
+      type: z.enum(["FULL_PAYMENT", "N", "CB", "CF", "O", "OF", "MTC"]).describe("Booking type: FULL_PAYMENT=full payment, N=partial payment, CB=reduced due to cash discount (Skonto), O=reduced/higher for other reasons, OF=higher due to reminder charges, MTC=reduced due to monetary traffic costs"),
       checkAccountId: z.number().int().positive().describe("ID of the check account"),
       checkAccountTransactionId: z.number().int().positive().optional().describe("ID of an existing transaction to link"),
       createFeed: z.boolean().optional().describe("Create a feed entry"),
@@ -71,17 +71,29 @@ export const voucherTools = {
       voucherId: number;
       amount: number;
       date: string;
-      type: "N" | "CB" | "CF" | "O" | "OF" | "MF" | "C";
+      type: "FULL_PAYMENT" | "N" | "CB" | "CF" | "O" | "OF" | "MTC";
       checkAccountId: number;
       checkAccountTransactionId?: number;
       createFeed?: boolean;
     }) => {
+      // sevdesk expects outgoing payments (expense vouchers, creditDebit "C") as negative amounts.
+      // A positive amount on an expense voucher would increase the open amount instead of paying it.
+      const { data: voucherData, error: voucherError } = await client.GET("/Voucher/{voucherId}", {
+        params: { path: { voucherId: params.voucherId } },
+      });
+      if (voucherError) throw new Error(JSON.stringify(voucherError));
+      const voucher = (voucherData as any)?.objects?.[0] ?? (voucherData as any)?.objects;
+      const creditDebit = voucher?.creditDebit;
+      if (creditDebit !== "C" && creditDebit !== "D") {
+        throw new Error(`Could not determine creditDebit of voucher ${params.voucherId}`);
+      }
+      const amount = creditDebit === "C" ? -Math.abs(params.amount) : Math.abs(params.amount);
       const { data, error } = await client.PUT("/Voucher/{voucherId}/bookAmount", {
         params: {
           path: { voucherId: params.voucherId },
         },
         body: {
-          amount: params.amount,
+          amount,
           date: params.date,
           type: params.type,
           checkAccount: {
@@ -127,7 +139,7 @@ export const voucherTools = {
       voucherId: z.number().int().positive().optional().describe("The ID of the voucher (informational only)"),
       fileName: z.string().min(1).max(200).regex(/^[^\/\\\0]+$/).describe("Name of the file"),
       base64Content: z.string().max(14_000_000).regex(/^[A-Za-z0-9+/\r\n]+={0,2}$/).describe("Base64 encoded file content (max ~10 MB)"),
-      creditDebit: z.enum(["C", "D"]).optional().describe("C=Credit, D=Debit. Default: D"),
+      creditDebit: z.enum(["C", "D"]).optional().describe("C = expense receipt (default), D = revenue receipt"),
     }),
     handler: async (client: SevdeskClient, params: {
       voucherId?: number;
@@ -140,7 +152,7 @@ export const voucherTools = {
           content: params.base64Content,
           filename: params.fileName,
           base64: true,
-          creditDebit: params.creditDebit ?? "D",
+          creditDebit: params.creditDebit ?? "C",
         } as any,
       });
       if (error) throw new Error(JSON.stringify(error));

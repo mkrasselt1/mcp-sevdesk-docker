@@ -58,7 +58,7 @@ test('all 34 tools preserve discovery and authenticated HTTP dispatch after the 
   const schema = name => tools.find(x => x.name === name).inputSchema;
   assert.deepEqual(schema('list_invoices').properties.status.enum, ['100', '200', '1000']);
   assert.deepEqual(schema('create_tag').properties.objectName.enum, ['Invoice', 'Voucher', 'Order', 'CreditNote']);
-  assert.deepEqual(schema('book_invoice').properties.type.enum, ['N', 'CB', 'CF', 'O', 'OF', 'MF', 'C']);
+  assert.deepEqual(schema('book_invoice').properties.type.enum, ['FULL_PAYMENT', 'N', 'CB', 'CF', 'O', 'OF', 'MTC']);
   assert.deepEqual(schema('get_contact').required, ['contactId']);
   assert.equal(schema('list_contacts').required, undefined);
   for (const [name, args, method, path] of cases) {
@@ -69,12 +69,13 @@ test('all 34 tools preserve discovery and authenticated HTTP dispatch after the 
     assert.equal(result.path, path, name);
     if (name === 'create_contact') assert.deepEqual(result.body.category, { id: 3, objectName: 'Category' });
     if (name === 'book_invoice' || name === 'book_voucher') {
-      assert.equal(result.body.amount, 10);
+      // voucher 1 is an expense voucher (C) -> outgoing payment is booked negative
+      assert.equal(result.body.amount, name === 'book_voucher' ? -10 : 10);
       assert.deepEqual(result.body.checkAccount, { id: 1, objectName: 'CheckAccount' });
     }
     if (name === 'send_invoice_by_email') assert.equal(result.body.bccEmail, args.bccEmail);
     if (name === 'mark_invoice_as_sent') assert.deepEqual(result.body, { sendType: 'VM', sendDraft: false });
-    if (name === 'upload_voucher_file') assert.deepEqual(result.body, { content: args.base64Content, filename: 'fixture.pdf', base64: true, creditDebit: 'D' });
+    if (name === 'upload_voucher_file') assert.deepEqual(result.body, { content: args.base64Content, filename: 'fixture.pdf', base64: true, creditDebit: 'C' });
     if (name === 'update_part') assert.deepEqual(result.body, { stock: 0, stockEnabled: false, priceNet: '0' });
     if (name === 'create_part') assert.equal(result.body.priceGross, '12.5');
     if (name === 'list_transactions') assert.equal(result.query.isBooked, 'false');
@@ -154,4 +155,16 @@ test('e-mail sending fails closed without an allowlist', async t => {
   const r = await client.callTool({ name: 'send_invoice_by_email', arguments: { invoiceId: 1, subject: 'S', text: 'T', toEmail: 'a@example.invalid' } });
   assert.equal(r.isError, true);
   assert.match(r.content[0].text, /EMAIL_ALLOWED_RECIPIENTS/);
+});
+
+test('book_voucher derives the sign from the voucher type', async t => {
+  const client = await connect(t);
+  const book = async (voucherId, amount) => JSON.parse((await client.callTool({ name: 'book_voucher',
+    arguments: { voucherId, amount, date: '2026-12-07', type: 'FULL_PAYMENT', checkAccountId: 1 } })).content[0].text);
+  const expense = await book(1, 119);
+  assert.equal(expense.path, '/Voucher/1/bookAmount');
+  assert.equal(expense.body.amount, -119);
+  assert.equal(expense.body.type, 'FULL_PAYMENT');
+  assert.equal((await book(2, 50)).body.amount, 50);
+  await assert.rejects(client.callTool({ name: 'book_voucher', arguments: { voucherId: 1, amount: -5, date: '2026-12-07', type: 'N', checkAccountId: 1 } }), /Invalid parameters/);
 });

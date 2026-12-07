@@ -180,9 +180,9 @@ export const invoiceTools = {
     description: "Book an invoice (mark it as paid)",
     inputSchema: z.object({
       invoiceId: z.number().int().positive().describe("The ID of the invoice to book"),
-      amount: z.number().positive().max(1e9).describe("Amount to book"),
-      date: z.string().regex(/^\d{9,11}$/).describe("Booking date (Unix timestamp)"),
-      type: z.enum(["N", "CB", "CF", "O", "OF", "MF", "C"]).describe("Booking type: N=Normal, CB=Cash discount, etc."),
+      amount: z.number().positive().max(1e9).describe("Received amount as a positive number"),
+      date: z.string().regex(/^(\d{9,11}|\d{4}-\d{2}-\d{2}([T ][0-9:.]+(Z|[+-]\d{2}:?\d{2})?)?)$/).describe("Booking date: YYYY-MM-DD or Unix timestamp"),
+      type: z.enum(["FULL_PAYMENT", "N", "CB", "CF", "O", "OF", "MTC"]).describe("Booking type: FULL_PAYMENT=full payment, N=partial payment, CB=reduced due to cash discount (Skonto), O=reduced/higher for other reasons, OF=higher due to reminder charges, MTC=reduced due to monetary traffic costs"),
       checkAccountId: z.number().int().positive().describe("ID of the check account"),
       checkAccountTransactionId: z.number().int().positive().optional().describe("ID of an existing transaction to link"),
       createFeed: z.boolean().optional().describe("Create a feed entry"),
@@ -191,7 +191,7 @@ export const invoiceTools = {
       invoiceId: number;
       amount: number;
       date: string;
-      type: "N" | "CB" | "CF" | "O" | "OF" | "MF" | "C";
+      type: "FULL_PAYMENT" | "N" | "CB" | "CF" | "O" | "OF" | "MTC";
       checkAccountId: number;
       checkAccountTransactionId?: number;
       createFeed?: boolean;
