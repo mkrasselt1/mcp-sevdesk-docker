@@ -8,9 +8,9 @@ export interface User {
   passwordHash: string;
   /** Maximum scopes this user may grant to an OAuth client. */
   scopes: Scope[];
-  /** Optional per-user sevdesk API token. */
+  /** Optional per-user sevdesk API token; overrides SEVDESK_API_TOKEN. */
   sevdeskToken?: string;
-  /** Whether this user may use the shared SEVDESK_API_TOKEN when no own token is set. */
+  /** Whether this user uses SEVDESK_API_TOKEN when no own token is set (default: true). */
   useSharedToken: boolean;
 }
 
@@ -61,7 +61,7 @@ export class UserDirectory {
           passwordHash: entry.password_hash,
           scopes: Array.isArray(entry.scopes) ? parseScopes(entry.scopes.join(" ")) : ["sevdesk:read"],
           sevdeskToken: typeof entry.sevdesk_token === "string" ? entry.sevdesk_token : undefined,
-          useSharedToken: entry.use_shared_token === true,
+          useSharedToken: entry.use_shared_token !== false,
         });
       }
     }

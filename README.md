@@ -140,14 +140,15 @@ Mehrere Benutzer über `/data/users.json`:
 
 ```json
 [
-  { "username": "michael", "password_hash": "scrypt$…", "use_shared_token": true,
+  { "username": "michael", "password_hash": "scrypt$…",
     "scopes": ["sevdesk:read", "sevdesk:write", "sevdesk:booking", "sevdesk:email", "sevdesk:delete"] },
   { "username": "steuerberater", "password_hash": "scrypt$…", "scopes": ["sevdesk:read"], "sevdesk_token": "eigener-sevdesk-token" }
 ]
 ```
 
-Benutzer aus `users.json` nutzen den gemeinsamen `SEVDESK_API_TOKEN` nur mit `"use_shared_token": true`,
-sonst ihren eigenen `sevdesk_token`. Eine Passwortänderung macht bestehende Tokens des Benutzers ungültig.
+Der sevdesk-API-Key kommt aus der Umgebungsvariable `SEVDESK_API_TOKEN` und gilt für alle Benutzer.
+Optional kann ein Benutzer mit `"sevdesk_token"` einen eigenen Key bekommen oder mit `"use_shared_token": false`
+vom gemeinsamen Key ausgeschlossen werden. Eine Passwortänderung macht bestehende Tokens des Benutzers ungültig.
 
 Passwort-Hash erzeugen:
 
@@ -161,8 +162,8 @@ Nach Änderungen an `users.json`: Container neu starten oder `docker kill -s HUP
 
 ```bash
 docker login
-docker build -t mkrasselt1/mcp-sevdesk:1.1.0 -t mkrasselt1/mcp-sevdesk:latest .
-docker push mkrasselt1/mcp-sevdesk:1.1.0
+docker build -t mkrasselt1/mcp-sevdesk:1.1.1 -t mkrasselt1/mcp-sevdesk:latest .
+docker push mkrasselt1/mcp-sevdesk:1.1.1
 docker push mkrasselt1/mcp-sevdesk:latest
 ```
 

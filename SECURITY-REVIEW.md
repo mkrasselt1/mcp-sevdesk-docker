@@ -32,7 +32,7 @@ Die Audits haben keine kritischen Lücken gefunden. Alle Funde der Stufen Hoch, 
 - **Passwortänderung:** Bestehende Tokens werden dadurch ungültig (Fingerprint auf Basis des Passwort-Hashes).
 - **`__proto__`-Lookups:** Abgefangen über `hasOwnProperty`.
 - **Offene Anfragen:** Höchstens 20 pro IP, gespeicherte Scopes werden bereinigt.
-- **Gemeinsamer sevdesk-Token:** Nutzer aus `users.json` erhalten ihn nur mit `"use_shared_token": true`.
+- **Gemeinsamer sevdesk-Token:** Auf Wunsch gilt `SEVDESK_API_TOKEN` standardmäßig für alle Benutzer (Opt-out mit `"use_shared_token": false`). Wer in `users.json` eingetragen wird, arbeitet also mit dem Firmenkonto, eingeschränkt durch seine Scopes.
 - **Client-Secrets:** Laufen nicht mehr ab. Der Standard des SDK, 30 Tage, hätte den Refresh-Flow gebrochen.
 
 Geprüft und solide:

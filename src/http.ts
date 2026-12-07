@@ -98,7 +98,8 @@ const clientCache = new Map<string, SevdeskClient>();
 function sevdeskClientFor(username: string): SevdeskClient | undefined {
   const user = username ? users.get(username) : undefined;
   if (!user) return undefined;
-  // Users from users.json only get the shared company token if explicitly allowed ("use_shared_token": true).
+  // Default: the sevdesk API key from SEVDESK_API_TOKEN. Optional per-user override via "sevdesk_token",
+  // or opt out with "use_shared_token": false.
   const apiToken = user.sevdeskToken ?? (user.useSharedToken ? DEFAULT_SEVDESK_TOKEN : undefined);
   if (!apiToken) return undefined;
   let client = clientCache.get(apiToken);
