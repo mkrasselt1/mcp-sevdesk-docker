@@ -7,11 +7,11 @@ export const voucherTools = {
     inputSchema: z.object({
       status: z.enum(["50", "100", "1000"]).optional().describe("Voucher status: 50=Draft, 100=Unpaid, 1000=Paid"),
       creditDebit: z.enum(["C", "D"]).optional().describe("C=Credit (income), D=Debit (expense)"),
-      descriptionLike: z.string().optional().describe("Filter by description (partial match)"),
-      startDate: z.string().optional().describe("Filter by start date (Unix timestamp)"),
-      endDate: z.string().optional().describe("Filter by end date (Unix timestamp)"),
-      limit: z.number().optional().describe("Limit the number of results"),
-      offset: z.number().optional().describe("Skip a number of results"),
+      descriptionLike: z.string().max(1000).optional().describe("Filter by description (partial match)"),
+      startDate: z.string().max(1000).optional().describe("Filter by start date (Unix timestamp)"),
+      endDate: z.string().max(1000).optional().describe("Filter by end date (Unix timestamp)"),
+      limit: z.number().int().min(1).max(1000).optional().describe("Limit the number of results"),
+      offset: z.number().int().min(0).optional().describe("Skip a number of results"),
     }),
     handler: async (client: SevdeskClient, params: {
       status?: "50" | "100" | "1000";
@@ -43,7 +43,7 @@ export const voucherTools = {
   get_voucher: {
     description: "Get a specific voucher by ID from sevdesk",
     inputSchema: z.object({
-      voucherId: z.number().describe("The ID of the voucher to retrieve"),
+      voucherId: z.number().int().positive().describe("The ID of the voucher to retrieve"),
     }),
     handler: async (client: SevdeskClient, params: { voucherId: number }) => {
       const { data, error } = await client.GET("/Voucher/{voucherId}", {
@@ -59,12 +59,12 @@ export const voucherTools = {
   book_voucher: {
     description: "Book a voucher (mark it as paid)",
     inputSchema: z.object({
-      voucherId: z.number().describe("The ID of the voucher to book"),
-      amount: z.number().describe("Amount to book"),
-      date: z.string().describe("Booking date (Unix timestamp)"),
+      voucherId: z.number().int().positive().describe("The ID of the voucher to book"),
+      amount: z.number().positive().max(1e9).describe("Amount to book"),
+      date: z.string().regex(/^\d{9,11}$/).describe("Booking date (Unix timestamp)"),
       type: z.enum(["N", "CB", "CF", "O", "OF", "MF", "C"]).describe("Booking type: N=Normal, CB=Cash discount, etc."),
-      checkAccountId: z.number().describe("ID of the check account"),
-      checkAccountTransactionId: z.number().optional().describe("ID of an existing transaction to link"),
+      checkAccountId: z.number().int().positive().describe("ID of the check account"),
+      checkAccountTransactionId: z.number().int().positive().optional().describe("ID of an existing transaction to link"),
       createFeed: z.boolean().optional().describe("Create a feed entry"),
     }),
     handler: async (client: SevdeskClient, params: {
@@ -105,7 +105,7 @@ export const voucherTools = {
   get_voucher_positions: {
     description: "Get all positions (line items) of a voucher",
     inputSchema: z.object({
-      voucherId: z.number().describe("The ID of the voucher"),
+      voucherId: z.number().int().positive().describe("The ID of the voucher"),
     }),
     handler: async (client: SevdeskClient, params: { voucherId: number }) => {
       const { data, error } = await client.GET("/VoucherPos", {
@@ -122,15 +122,15 @@ export const voucherTools = {
   },
 
   upload_voucher_file: {
-    description: "Upload a file (receipt image/PDF) for a voucher",
+    description: "Upload a receipt file (image/PDF) to sevdesk's temporary storage. Returns an internal filename that must then be attached to a voucher via saveVoucher; voucherId is informational only.",
     inputSchema: z.object({
-      voucherId: z.number().describe("The ID of the voucher"),
-      fileName: z.string().describe("Name of the file"),
-      base64Content: z.string().describe("Base64 encoded file content"),
+      voucherId: z.number().int().positive().optional().describe("The ID of the voucher (informational only)"),
+      fileName: z.string().min(1).max(200).regex(/^[^\/\\\0]+$/).describe("Name of the file"),
+      base64Content: z.string().max(14_000_000).regex(/^[A-Za-z0-9+/\r\n]+={0,2}$/).describe("Base64 encoded file content (max ~10 MB)"),
       creditDebit: z.enum(["C", "D"]).optional().describe("C=Credit, D=Debit. Default: D"),
     }),
     handler: async (client: SevdeskClient, params: {
-      voucherId: number;
+      voucherId?: number;
       fileName: string;
       base64Content: string;
       creditDebit?: "C" | "D";

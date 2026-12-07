@@ -1,0 +1,23 @@
+# Für Plesk: Docker-Erweiterung → "Docker Compose" bzw. Stack anlegen,
+# danach unter "Hosting & DNS → Docker Proxy Rules" die Domain auf Port 3000 des Containers leiten.
+services:
+  mcp-sevdesk:
+    image: ${MCP_IMAGE:-ghcr.io/mkrasselt1/mcp-sevdesk-docker:latest}   # oder DOCKERHUB_USER/mcp-sevdesk:latest
+    # build: .            # alternativ direkt auf dem Server bauen
+    container_name: mcp-sevdesk
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:3000:3000"   # nur lokal; öffentlich nur über den Plesk-Proxy (TLS)
+    volumes:
+      - mcp-sevdesk-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+
+volumes:
+  mcp-sevdesk-data:

@@ -5,11 +5,11 @@ export const contactTools = {
   list_contacts: {
     description: "List all contacts from sevdesk. Supports filtering by various parameters.",
     inputSchema: z.object({
-      depth: z.number().optional().describe("Defines depth of sub-objects returned"),
-      customerNumber: z.string().optional().describe("Filter by customer number"),
-      name: z.string().optional().describe("Filter by contact name"),
-      limit: z.number().optional().describe("Limit the number of results (max 1000)"),
-      offset: z.number().optional().describe("Skip a number of results"),
+      depth: z.number().int().min(0).max(1).optional().describe("Defines depth of sub-objects returned"),
+      customerNumber: z.string().max(1000).optional().describe("Filter by customer number"),
+      name: z.string().max(1000).optional().describe("Filter by contact name"),
+      limit: z.number().int().min(1).max(1000).optional().describe("Limit the number of results (max 1000)"),
+      offset: z.number().int().min(0).optional().describe("Skip a number of results"),
     }),
     handler: async (client: SevdeskClient, params: {
       depth?: number;
@@ -37,7 +37,7 @@ export const contactTools = {
   get_contact: {
     description: "Get a specific contact by ID from sevdesk",
     inputSchema: z.object({
-      contactId: z.number().describe("The ID of the contact to retrieve"),
+      contactId: z.number().int().positive().describe("The ID of the contact to retrieve"),
     }),
     handler: async (client: SevdeskClient, params: { contactId: number }) => {
       const { data, error } = await client.GET("/Contact/{contactId}", {
@@ -53,12 +53,12 @@ export const contactTools = {
   create_contact: {
     description: "Create a new contact in sevdesk",
     inputSchema: z.object({
-      name: z.string().optional().describe("The name of the contact (for organizations)"),
-      surename: z.string().optional().describe("The surname of the contact person"),
-      familyname: z.string().optional().describe("The family name of the contact person"),
-      customerNumber: z.string().optional().describe("Customer number"),
-      description: z.string().optional().describe("Description of the contact"),
-      categoryId: z.number().describe("Category ID (3 = customer, 4 = supplier, 28 = partner)"),
+      name: z.string().max(1000).optional().describe("The name of the contact (for organizations)"),
+      surename: z.string().max(1000).optional().describe("The surname of the contact person"),
+      familyname: z.string().max(1000).optional().describe("The family name of the contact person"),
+      customerNumber: z.string().max(1000).optional().describe("Customer number"),
+      description: z.string().max(1000).optional().describe("Description of the contact"),
+      categoryId: z.number().int().positive().describe("Category ID (3 = customer, 4 = supplier, 28 = partner)"),
     }),
     handler: async (client: SevdeskClient, params: {
       name?: string;
@@ -89,12 +89,12 @@ export const contactTools = {
   update_contact: {
     description: "Update an existing contact in sevdesk",
     inputSchema: z.object({
-      contactId: z.number().describe("The ID of the contact to update"),
-      name: z.string().optional().describe("The name of the contact"),
-      surename: z.string().optional().describe("The surname"),
-      familyname: z.string().optional().describe("The family name"),
-      customerNumber: z.string().optional().describe("Customer number"),
-      description: z.string().optional().describe("Description"),
+      contactId: z.number().int().positive().describe("The ID of the contact to update"),
+      name: z.string().max(1000).optional().describe("The name of the contact"),
+      surename: z.string().max(1000).optional().describe("The surname"),
+      familyname: z.string().max(1000).optional().describe("The family name"),
+      customerNumber: z.string().max(1000).optional().describe("Customer number"),
+      description: z.string().max(1000).optional().describe("Description"),
     }),
     handler: async (client: SevdeskClient, params: {
       contactId: number;
@@ -119,7 +119,7 @@ export const contactTools = {
   delete_contact: {
     description: "Delete a contact from sevdesk",
     inputSchema: z.object({
-      contactId: z.number().describe("The ID of the contact to delete"),
+      contactId: z.number().int().positive().describe("The ID of the contact to delete"),
     }),
     handler: async (client: SevdeskClient, params: { contactId: number }) => {
       const { data, error } = await client.DELETE("/Contact/{contactId}", {

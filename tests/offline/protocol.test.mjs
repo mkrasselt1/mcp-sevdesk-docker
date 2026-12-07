@@ -3,11 +3,11 @@ import test from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
-async function connect(t) {
+async function connect(t, extraEnv = { EMAIL_ALLOW_BCC: 'true', EMAIL_ALLOW_ANY_RECIPIENT: 'true' }) {
   const client = new Client({ name: 'offline-test', version: '1.0.0' });
   const transport = new StdioClientTransport({ command: process.execPath,
     args: ['--import', './tests/offline/mock-api.mjs', 'dist/index.js'],
-    env: { PATH: process.env.PATH, SEVDESK_API_TOKEN: 'synthetic-token' }, stderr: 'pipe' });
+    env: { PATH: process.env.PATH, SEVDESK_API_TOKEN: 'synthetic-token', ...extraEnv }, stderr: 'pipe' });
   t.after(() => client.close());
   await client.connect(transport);
   return client;
@@ -22,9 +22,9 @@ const cases = [
   ['delete_contact', { contactId: 1 }, 'DELETE', '/Contact/1'],
   ['list_invoices', { status: '200' }, 'GET', '/Invoice'],
   ['get_invoice', { invoiceId: 1 }, 'GET', '/Invoice/1'],
-  ['get_invoice_pdf', { invoiceId: 1, preventSendBy: true }, 'GET', '/Invoice/1/getPdf'],
+  ['get_invoice_pdf', { invoiceId: 1 }, 'GET', '/Invoice/1/getPdf'],
   ['send_invoice_by_email', { invoiceId: 1, toEmail: 'fixture@example.invalid', subject: 'Fixture', text: 'Body', bccEmail: 'bcc@example.invalid' }, 'POST', '/Invoice/1/sendViaEmail'],
-  ['mark_invoice_as_sent', { invoiceId: 1 }, 'PUT', '/Invoice/1/sendBy'],
+  ['mark_invoice_as_sent', { invoiceId: 1, sendType: 'VM' }, 'PUT', '/Invoice/1/sendBy'],
   ['book_invoice', { invoiceId: 1, ...booking }, 'PUT', '/Invoice/1/bookAmount'],
   ['cancel_invoice', { invoiceId: 1 }, 'POST', '/Invoice/1/cancelInvoice'],
   ['list_vouchers', { status: '100', creditDebit: 'D' }, 'GET', '/Voucher'],
@@ -73,7 +73,7 @@ test('all 34 tools preserve discovery and authenticated HTTP dispatch after the 
       assert.deepEqual(result.body.checkAccount, { id: 1, objectName: 'CheckAccount' });
     }
     if (name === 'send_invoice_by_email') assert.equal(result.body.bccEmail, args.bccEmail);
-    if (name === 'mark_invoice_as_sent') assert.equal(result.query.sendType, 'VM');
+    if (name === 'mark_invoice_as_sent') assert.deepEqual(result.body, { sendType: 'VM', sendDraft: false });
     if (name === 'upload_voucher_file') assert.deepEqual(result.body, { content: args.base64Content, filename: 'fixture.pdf', base64: true, creditDebit: 'D' });
     if (name === 'update_part') assert.deepEqual(result.body, { stock: 0, stockEnabled: false, priceNet: '0' });
     if (name === 'create_part') assert.equal(result.body.priceGross, '12.5');
@@ -107,4 +107,51 @@ test('provider errors retain the error response without leaking the synthetic to
   assert.equal(response.isError, true);
   assert.match(response.content[0].text, /Synthetic provider error/);
   assert.ok(!JSON.stringify(response).includes('synthetic-token'));
+});
+
+test('scope restriction hides and blocks tools outside the granted scopes', async t => {
+  const client = await connect(t, { SEVDESK_SCOPES: 'sevdesk:read' });
+  const { tools } = await client.listTools();
+  assert.ok(tools.length > 0);
+  assert.ok(tools.every(x => x.annotations.readOnlyHint === true));
+  assert.ok(!tools.some(x => x.name === 'delete_contact'));
+  await assert.rejects(client.callTool({ name: 'delete_contact', arguments: { contactId: 1 } }), /requires scope sevdesk:delete/);
+});
+
+test('email guardrails: BCC off by default, recipient allowlist, invalid addresses', async t => {
+  const client = await connect(t, { EMAIL_ALLOWED_RECIPIENTS: '@example.invalid' });
+  const base = { invoiceId: 1, subject: 'S', text: 'T' };
+  let r = await client.callTool({ name: 'send_invoice_by_email', arguments: { ...base, toEmail: 'a@example.invalid', bccEmail: 'x@example.invalid' } });
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /BCC/);
+  r = await client.callTool({ name: 'send_invoice_by_email', arguments: { ...base, toEmail: 'evil@attacker.test' } });
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /EMAIL_ALLOWED_RECIPIENTS/);
+  r = await client.callTool({ name: 'send_invoice_by_email', arguments: { ...base, toEmail: 'a@example.invalid' } });
+  assert.ok(!r.isError);
+  r = await client.callTool({ name: 'send_invoice_by_email', arguments: { ...base, toEmail: 'a@example.invalid', additionalAttachments: '5,6' } });
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /EMAIL_ALLOW_ATTACHMENTS/);
+  await assert.rejects(client.callTool({ name: 'send_invoice_by_email', arguments: { ...base, toEmail: 'not-an-email' } }), /Invalid parameters/);
+});
+
+test('get_invoice_pdf does not mark invoices as sent by default; amounts and ids are bounded', async t => {
+  const client = await connect(t);
+  const r = await client.callTool({ name: 'get_invoice_pdf', arguments: { invoiceId: 1, preventSendBy: false } });
+  assert.equal(JSON.parse(r.content[0].text).query.preventSendBy, 'true');
+  for (const [name, args] of [
+    ['book_invoice', { invoiceId: 1, ...booking, amount: -5 }],
+    ['get_contact', { contactId: -1 }],
+    ['get_contact', { contactId: 1.5 }],
+    ['list_contacts', { limit: 100000 }],
+  ]) {
+    await assert.rejects(client.callTool({ name, arguments: args }), /Invalid parameters/, name);
+  }
+});
+
+test('e-mail sending fails closed without an allowlist', async t => {
+  const client = await connect(t, {});
+  const r = await client.callTool({ name: 'send_invoice_by_email', arguments: { invoiceId: 1, subject: 'S', text: 'T', toEmail: 'a@example.invalid' } });
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /EMAIL_ALLOWED_RECIPIENTS/);
 });
