@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { SevdeskClient } from "../client.js";
+import { summarizePosition } from "./document-search.js";
 
 /**
  * Optional recipient allowlist (EMAIL_ALLOWED_RECIPIENTS="a@b.de,@kunde.de").
@@ -27,6 +28,7 @@ export const invoiceTools = {
     inputSchema: z.object({
       status: z.enum(["100", "200", "1000"]).optional().describe("Invoice status: 100=Draft, 200=Open, 1000=Paid"),
       invoiceNumber: z.string().max(1000).optional().describe("Filter by invoice number"),
+      contactId: z.number().int().positive().optional().describe("Only invoices of this customer (contact ID)"),
       startDate: z.string().max(1000).optional().describe("Filter by start date (Unix timestamp)"),
       endDate: z.string().max(1000).optional().describe("Filter by end date (Unix timestamp)"),
       limit: z.number().int().min(1).max(1000).optional().describe("Limit the number of results"),
@@ -35,6 +37,7 @@ export const invoiceTools = {
     handler: async (client: SevdeskClient, params: {
       status?: "100" | "200" | "1000";
       invoiceNumber?: string;
+      contactId?: number;
       startDate?: string;
       endDate?: string;
       limit?: number;
@@ -45,6 +48,8 @@ export const invoiceTools = {
           query: {
             status: params.status ? Number(params.status) : undefined,
             invoiceNumber: params.invoiceNumber,
+            "contact[id]": params.contactId,
+            "contact[objectName]": params.contactId ? "Contact" : undefined,
             startDate: params.startDate ? Number(params.startDate) : undefined,
             endDate: params.endDate ? Number(params.endDate) : undefined,
             limit: params.limit,
@@ -58,18 +63,27 @@ export const invoiceTools = {
   },
 
   get_invoice: {
-    description: "Get a specific invoice by ID from sevdesk",
+    description: "Get a specific invoice by ID from sevdesk, optionally with its line items (positions)",
     inputSchema: z.object({
       invoiceId: z.number().int().positive().describe("The ID of the invoice to retrieve"),
+      includePositions: z.boolean().optional().describe("Also return the line items of the invoice (default: false)"),
     }),
-    handler: async (client: SevdeskClient, params: { invoiceId: number }) => {
+    handler: async (client: SevdeskClient, params: { invoiceId: number; includePositions?: boolean }) => {
       const { data, error } = await client.GET("/Invoice/{invoiceId}", {
         params: {
           path: { invoiceId: params.invoiceId },
         },
       });
       if (error) throw new Error(JSON.stringify(error));
-      return data;
+      if (!params.includePositions) return data;
+      const pos = await client.GET("/InvoicePos", {
+        params: { query: { "invoice[id]": params.invoiceId, "invoice[objectName]": "Invoice", limit: 1000 } as any },
+      });
+      if (pos.error) throw new Error(JSON.stringify(pos.error));
+      const positions = ((pos.data as any)?.objects ?? [])
+        .sort((a: any, b: any) => Number(a.positionNumber ?? 0) - Number(b.positionNumber ?? 0))
+        .map(summarizePosition);
+      return { ...(data as object), positions };
     },
   },
 

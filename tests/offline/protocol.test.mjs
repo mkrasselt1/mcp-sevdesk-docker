@@ -22,6 +22,14 @@ const cases = [
   ['delete_contact', { contactId: 1 }, 'DELETE', '/Contact/1'],
   ['list_invoices', { status: '200' }, 'GET', '/Invoice'],
   ['get_invoice', { invoiceId: 1 }, 'GET', '/Invoice/1'],
+  ['search_invoices', { contactId: 10 }, null, null],
+  ['get_invoice_positions', { invoiceId: 1 }, null, null],
+  ['search_orders', {}, null, null],
+  ['search_credit_notes', {}, null, null],
+  ['search_vouchers', {}, null, null],
+  ['search_contacts', {}, null, null],
+  ['get_order_positions', { orderId: 21 }, null, null],
+  ['get_credit_note_positions', { creditNoteId: 31 }, null, null],
   ['get_invoice_pdf', { invoiceId: 1 }, 'GET', '/Invoice/1/getPdf'],
   ['send_invoice_by_email', { invoiceId: 1, toEmail: 'fixture@example.invalid', subject: 'Fixture', text: 'Body', bccEmail: 'bcc@example.invalid' }, 'POST', '/Invoice/1/sendViaEmail'],
   ['mark_invoice_as_sent', { invoiceId: 1, sendType: 'VM' }, 'PUT', '/Invoice/1/sendBy'],
@@ -52,7 +60,7 @@ const cases = [
   ['list_tag_relations', {}, 'GET', '/TagRelation'],
 ];
 
-test('all 35 tools preserve discovery and authenticated HTTP dispatch after the Zod update', async t => {
+test('all 43 tools preserve discovery and authenticated HTTP dispatch after the Zod update', async t => {
   const client = await connect(t);
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(x => x.name).sort(), cases.map(x => x[0]).sort());
@@ -66,6 +74,7 @@ test('all 35 tools preserve discovery and authenticated HTTP dispatch after the 
     const response = await client.callTool({ name, arguments: args });
     assert.ok(!response.isError, name + ': ' + JSON.stringify(response));
     const result = JSON.parse(response.content[0].text);
+    if (method === null) continue; // returns a summary instead of the echoed request; covered below
     assert.equal(result.method, method, name);
     assert.equal(result.path, path, name);
     if (name === 'create_contact') assert.deepEqual(result.body.category, { id: 3, objectName: 'Category' });
@@ -216,4 +225,83 @@ test('transactions include the vouchers/invoices they are booked on', async t =>
   assert.ok(open.objects.every(x => Array.isArray(x.assignments) && x.assignments.length === 0));
   const none = JSON.parse((await client.callTool({ name: 'list_transactions', arguments: { checkAccountId: 1, status: 'booked', includeAssignments: false } })).content[0].text);
   assert.equal(none.objects[0].assignments, undefined);
+});
+
+test('search_invoices filters by customer and article and returns line items', async t => {
+  const client = await connect(t);
+  const search = async args => JSON.parse((await client.callTool({ name: 'search_invoices', arguments: args })).content[0].text);
+  // by customer id, newest first, with positions sorted by position number
+  const byContact = await search({ contactId: 10 });
+  assert.deepEqual(byContact.results.map(x => x.number), ['RE-3', 'RE-1']);
+  assert.deepEqual(byContact.results[0].positions.map(p => p.name), ['Espresso', 'Wartung']);
+  assert.equal(byContact.results[0].customer, 'Kunde GmbH');
+  // by customer name (case-insensitive, partial)
+  assert.deepEqual((await search({ customerName: 'bäckerei' })).results.map(x => x.id), ['2']);
+  // by article id
+  const byPart = await search({ partId: 100 });
+  assert.deepEqual(byPart.results.map(x => x.id), ['3', '1']);
+  assert.equal(byPart.results[1].positions.find(p => p.name === 'Kaffee Crema').matches, true);
+  assert.equal(byPart.results[1].positions.find(p => p.name === 'Milch').matches, undefined);
+  // by article text: matches name and position text
+  const byText = await search({ articleText: 'kaffee' });
+  assert.deepEqual(byText.results.map(x => x.id), ['3', '1']);
+  assert.deepEqual((await search({ articleText: 'kakao', customerName: 'kunde' })).results, []);
+  assert.deepEqual(byText.totals.matchingPositions, { count: 2, quantity: 4, sumNet: 20 });
+  // amount, status list, number, overdue, sorting, paging
+  assert.deepEqual((await search({ minAmount: 10, maxAmount: 25 })).results.map(x => x.id), ['1']);
+  assert.deepEqual((await search({ status: ['200'], sortBy: 'amount', sortOrder: 'asc' })).results.map(x => x.id), ['2', '3']);
+  assert.deepEqual((await search({ number: 're-2' })).results.map(x => x.id), ['2']);
+  const overdue = await search({ onlyOverdue: true });
+  assert.deepEqual(overdue.results.map(x => [x.id, x.overdue, x.dueDate]), [['2', true, '2026-02-14']]);
+  const p1 = await search({ limit: 2, includePositions: false });
+  assert.deepEqual([p1.results.map(x => x.id), p1.nextOffset, p1.totals.sumGross], [['3', '2'], 2, 55]);
+  assert.deepEqual((await search({ limit: 2, offset: 2, includePositions: false })).results.map(x => x.id), ['1']);
+  // without positions, with limit
+  const slim = await search({ includePositions: false, limit: 1 });
+  assert.deepEqual([slim.matched, slim.returned, slim.results[0].positions], [3, 1, undefined]);
+  // date range accepts YYYY-MM-DD and is sent as Unix timestamps
+  assert.equal((await search({ startDate: '2026-01-01', endDate: '2026-12-31' })).matched, 3);
+  await assert.rejects(client.callTool({ name: 'search_invoices', arguments: { startDate: '01.01.2026' } }), /Invalid parameters/);
+});
+
+test('get_invoice_positions and get_invoice(includePositions) return the line items', async t => {
+  const client = await connect(t);
+  const pos = JSON.parse((await client.callTool({ name: 'get_invoice_positions', arguments: { invoiceId: 3 } })).content[0].text);
+  assert.equal(pos.count, 2);
+  assert.deepEqual(pos.positions.map(p => [p.positionNumber, p.name, p.partId]), [['1', 'Espresso', '100'], ['2', 'Wartung', undefined]]);
+  const inv = JSON.parse((await client.callTool({ name: 'get_invoice', arguments: { invoiceId: 1, includePositions: true } })).content[0].text);
+  assert.equal(inv.objects[0].invoiceNumber, 'RE-1');
+  assert.deepEqual(inv.positions.map(p => p.name), ['Kaffee Crema', 'Milch']);
+  const plain = JSON.parse((await client.callTool({ name: 'get_invoice', arguments: { invoiceId: 1 } })).content[0].text);
+  assert.equal(plain.positions, undefined);
+});
+
+test('list_invoices passes the customer filter to sevdesk', async t => {
+  const client = await connect(t);
+  const r = JSON.parse((await client.callTool({ name: 'list_invoices', arguments: { contactId: 10 } })).content[0].text);
+  assert.deepEqual([r.query['contact[id]'], r.query['contact[objectName]']], ['10', 'Contact']);
+});
+
+test('search_orders, search_credit_notes, search_vouchers and search_contacts', async t => {
+  const client = await connect(t);
+  const call = async (name, args) => JSON.parse((await client.callTool({ name, arguments: args })).content[0].text);
+  const quotes = await call('search_orders', { orderType: 'AN' });
+  assert.deepEqual(quotes.results.map(x => [x.number, x.orderType, x.customer]), [['AN-1001', 'AN', 'Kunde GmbH']]);
+  assert.deepEqual(quotes.results[0].positions.map(p => p.name), ['Kaffeeautomat X1']);
+  assert.deepEqual((await call('search_orders', { partId: 200 })).results.map(x => x.id), ['21']);
+  assert.deepEqual((await call('search_orders', { text: 'kaffeeautomat' })).results.map(x => x.id), ['21']);
+  assert.deepEqual((await call('search_orders', { status: '500' })).results.map(x => x.id), ['22']);
+  assert.deepEqual((await call('search_credit_notes', { articleText: 'kaffee' })).results.map(x => x.number), ['GU-1']);
+  const v = await call('search_vouchers', { customerName: 'meier' });
+  assert.deepEqual(v.results.map(x => [x.id, x.supplier]), [['41', 'Großhandel Meier']]);
+  assert.deepEqual(v.results[0].positions.map(p => p.comment), ['Kaffeebohnen']);
+  assert.deepEqual((await call('search_vouchers', { articleText: 'diesel' })).results.map(x => x.id), ['42']);
+  assert.deepEqual((await call('search_vouchers', { text: '4711' })).results.map(x => x.id), ['41']);
+  assert.equal((await call('search_vouchers', { minAmount: 100, amountType: 'net' })).totals.sumNet, 200);
+  const schulz = await call('search_contacts', { query: 'schulz' });
+  assert.deepEqual(schulz.results.map(x => x.name), ['Anna Schulz', 'Bäckerei Schulz']);
+  assert.deepEqual((await call('search_contacts', { category: 'supplier' })).results.map(x => x.id), ['12']);
+  assert.deepEqual((await call('search_contacts', { query: 'schulz', organisationsOnly: true })).results.map(x => x.id), ['11']);
+  assert.deepEqual((await call('get_order_positions', { orderId: 22 })).positions.map(p => p.name), ['Wartungsvertrag']);
+  assert.equal((await call('get_credit_note_positions', { creditNoteId: 31 })).count, 1);
 });

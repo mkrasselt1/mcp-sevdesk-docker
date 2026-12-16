@@ -70,8 +70,34 @@ SEVDESK_API_TOKEN="dein-token" npm start
 
 | Tool | Beschreibung |
 |------|-------------|
-| `list_invoices` | Alle Rechnungen auflisten |
-| `get_invoice` | Einzelne Rechnung abrufen |
+| `list_invoices` | Alle Rechnungen auflisten (optional nach Kunde `contactId`) |
+| `get_invoice` | Einzelne Rechnung abrufen (optional mit Positionen) |
+| `get_invoice_positions` | Rechnungspositionen (Artikel, Menge, Preis, Summen) abrufen |
+
+### Suche & Positionen
+
+| Tool | Beschreibung |
+|------|-------------|
+| `search_invoices` | Rechnungen suchen |
+| `search_orders` | Angebote (AN), Aufträge (AB) und Lieferscheine (LI) suchen |
+| `search_credit_notes` | Gutschriften suchen |
+| `search_vouchers` | Belege suchen (Lieferant, Beschreibung, Buchungstext, Einnahme/Ausgabe) |
+| `search_contacts` | Kontakte suchen (Name, Person, Kundennummer, Beschreibung, USt-/Steuernummer, Kategorie) |
+| `get_order_positions` | Positionen eines Angebots/Auftrags/Lieferscheins |
+| `get_credit_note_positions` | Positionen einer Gutschrift |
+
+Alle `search_*`-Tools für Vorgänge kennen dieselben Filter und lassen sich frei kombinieren:
+
+- **Kunde/Lieferant**: `contactId` oder `customerName` (Teiltext)
+- **Artikel**: `partId` oder `articleText` (Teiltext in Artikelname, Positionstext bzw. Buchungstext)
+- **Nummer** (`number`, Teiltext), **Freitext** (`text`: Betreff, Kopf-/Fußtext, Adresse, interne Notiz)
+- **Status**: einzelner Code oder Liste, **Zeitraum**: `startDate`/`endDate` (`YYYY-MM-DD`)
+- **Betrag**: `minAmount`/`maxAmount`, wahlweise `amountType: "net"`
+- nur Rechnungen: `invoiceType` (RE, SR, MA, …), `onlyOverdue` (offen und Zahlungsziel überschritten)
+- nur Aufträge: `orderType`, nur Belege: `creditDebit`
+- **Sortierung** (`sortBy`: date/amount/number, `sortOrder`), **Paging** (`limit`, `offset` → `nextOffset`)
+
+Das Ergebnis enthält standardmäßig die Positionen jedes Vorgangs (passende Positionen sind mit `matches: true` markiert), die Summen über alle Treffer (`totals.sumNet`/`sumGross`) und bei Artikelsuche Menge und Nettowert der passenden Positionen (`totals.matchingPositions`). sevdesk filtert serverseitig nur Status, Datum, Kunde und (bei Rechnungen) Artikel-ID; alles andere filtert der Server nach dem seitenweisen Lesen, begrenzt auf 5.000 Vorgänge bzw. 20.000 Positionen pro Suche (`truncated: true`, wenn die Grenze erreicht wurde).
 | `get_invoice_pdf` | Rechnung als PDF abrufen |
 | `send_invoice_by_email` | Rechnung per E-Mail versenden |
 | `mark_invoice_as_sent` | Rechnung als versendet markieren |
@@ -144,7 +170,7 @@ Im Mandanten-Modus:
 
 | Scope | Tools |
 |-------|-------|
-| `sevdesk:read` | alle `list_*` / `get_*` Tools |
+| `sevdesk:read` | alle `list_*` / `get_*` Tools sowie alle `search_*` Tools |
 | `sevdesk:write` | Kontakte/Artikel/Tags anlegen und ändern, Belegdatei hochladen |
 | `sevdesk:booking` | `book_invoice`, `book_voucher`, `cancel_invoice`, `mark_invoice_as_sent`, `create_transaction`, `set_transaction_private` |
 | `sevdesk:email` | `send_invoice_by_email` |
@@ -224,7 +250,7 @@ Dieser Server basiert auf der offiziellen sevdesk API v1. Weitere Informationen 
 
 ## Offline-Prüfungen
 
-Nach `npm ci --ignore-scripts` und `npm run generate-types` führt `npm run test:offline` Build und MCP-Protokolltests aus. Alle 35 Tools werden mit synthetischem Token und abgefangenem HTTP geprüft, einschließlich Schreibaktionen, ungültigen Eingaben und API-Fehlern. Es werden keine echten Kontakte, Rechnungen oder Buchungen verändert und keine E-Mails versandt.
+Nach `npm ci --ignore-scripts` und `npm run generate-types` führt `npm run test:offline` Build und MCP-Protokolltests aus. Alle 43 Tools werden mit synthetischem Token und abgefangenem HTTP geprüft, einschließlich Schreibaktionen, ungültigen Eingaben und API-Fehlern. Es werden keine echten Kontakte, Rechnungen oder Buchungen verändert und keine E-Mails versandt.
 
 CI prüft dies unter Node 22 und 24 sowie mit `npm audit --audit-level=moderate`. `npm test` bleibt die bestehende Integrationstestsuite; ihre Tests werden ohne `SEVDESK_API_TOKEN` übersprungen und ersetzen keine Offline-Prüfung.
 

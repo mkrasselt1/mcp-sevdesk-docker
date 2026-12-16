@@ -10,6 +10,7 @@ import type { SevdeskClient } from "./client.js";
 import {
   contactTools,
   invoiceTools,
+  documentSearchTools,
   voucherTools,
   accountTools,
   partTools,
@@ -21,6 +22,7 @@ import { TOOL_SCOPES, type Scope } from "./permissions.js";
 export const allTools = {
   ...contactTools,
   ...invoiceTools,
+  ...documentSearchTools,
   ...voucherTools,
   ...accountTools,
   ...partTools,
@@ -49,7 +51,7 @@ export function createMcpServer(client: SevdeskClient, scopes: readonly Scope[])
   const allowed = new Set<string>(toolsForScopes(scopes));
 
   const server = new Server(
-    { name: "mcp-sevdesk", version: "1.4.1" },
+    { name: "mcp-sevdesk", version: "1.5.0" },
     { capabilities: { tools: {} } }
   );
 

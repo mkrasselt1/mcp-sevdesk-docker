@@ -37,6 +37,77 @@ globalThis.fetch = async input => {
       { id: 'l2', object: { id: '4', objectName: 'Invoice' }, amount: '50' },
     ] : [];
   }
+  // Invoice list: invoices 1 and 3 belong to contact 10 (Kunde GmbH), invoice 2 to contact 11 (Bäckerei Schulz).
+  if (request.method === 'GET' && url.pathname === '/api/v1/Invoice') {
+    const all = [
+      { id: '1', invoiceNumber: 'RE-1', invoiceDate: '2026-01-05T00:00:00+01:00', status: '1000', sumGross: '20', contact: { id: '10', objectName: 'Contact', name: 'Kunde GmbH' } },
+      { id: '2', invoiceNumber: 'RE-2', invoiceDate: '2026-02-01T00:00:00+01:00', status: '200', sumGross: '5', timeToPay: '14', contact: { id: '11', objectName: 'Contact', name: 'Bäckerei Schulz' } },
+      { id: '3', invoiceNumber: 'RE-3', invoiceDate: '2026-03-01T00:00:00+01:00', status: '200', sumGross: '30', timeToPay: '36500', contact: { id: '10', objectName: 'Contact', name: 'Kunde GmbH' } },
+    ];
+    const cid = url.searchParams.get('contact[id]');
+    const filtered = all.filter(x => !cid || x.contact.id === cid);
+    const off = Number(url.searchParams.get('offset') ?? 0), lim = Number(url.searchParams.get('limit') ?? 100);
+    data.objects = filtered.slice(off, off + lim);
+  }
+  // Invoice positions: filterable by invoice[id] and part[id].
+  if (request.method === 'GET' && url.pathname === '/api/v1/InvoicePos') {
+    const pos = (id, inv, nr, name, part, text = null) => ({ id, positionNumber: String(nr), name, text, quantity: '2', priceNet: '5', taxRate: '19', sumNetAccounting: '10', invoice: { id: inv, objectName: 'Invoice' }, part: part ? { id: part, objectName: 'Part' } : null });
+    const all = [
+      pos('51', '1', 1, 'Kaffee Crema', '100'), pos('52', '1', 2, 'Milch', '101'),
+      pos('53', '2', 1, 'Kakao', '102'),
+      pos('55', '3', 2, 'Wartung', null, 'Entkalkung'), pos('54', '3', 1, 'Espresso', '100', 'Kaffee Bohnen 1kg'),
+    ];
+    const invId = url.searchParams.get('invoice[id]'), partId = url.searchParams.get('part[id]');
+    const filtered = all.filter(p => (!invId || p.invoice.id === invId) && (!partId || p.part?.id === partId));
+    const off = Number(url.searchParams.get('offset') ?? 0), lim = Number(url.searchParams.get('limit') ?? 100);
+    data.objects = filtered.slice(off, off + lim);
+  }
+  // Generic list helper: equality filters on query params, then limit/offset.
+  const page = (all, filters) => {
+    const filtered = all.filter(x => Object.entries(filters).every(([param, get]) => !url.searchParams.has(param) || String(get(x)) === url.searchParams.get(param)));
+    const off = Number(url.searchParams.get('offset') ?? 0), lim = Number(url.searchParams.get('limit') ?? 100);
+    return filtered.slice(off, off + lim);
+  };
+  if (request.method === 'GET' && url.pathname === '/api/v1/Order') {
+    data.objects = page([
+      { id: '21', orderNumber: 'AN-1001', orderDate: '2026-04-01T00:00:00+02:00', orderType: 'AN', status: '200', sumNet: '100', sumGross: '119', header: 'Angebot Kaffeeautomat', contact: { id: '10', name: 'Kunde GmbH' } },
+      { id: '22', orderNumber: 'AB-1002', orderDate: '2026-04-05T00:00:00+02:00', orderType: 'AB', status: '500', sumNet: '50', sumGross: '59.5', header: 'Auftrag', contact: { id: '11', name: 'Bäckerei Schulz' } },
+    ], { orderType: x => x.orderType, 'contact[id]': x => x.contact.id });
+  }
+  if (request.method === 'GET' && url.pathname === '/api/v1/OrderPos') {
+    data.objects = page([
+      { id: '61', positionNumber: '1', name: 'Kaffeeautomat X1', quantity: '1', priceNet: '100', order: { id: '21' }, part: { id: '200' } },
+      { id: '62', positionNumber: '1', name: 'Wartungsvertrag', quantity: '1', priceNet: '50', order: { id: '22' }, part: null },
+    ], { 'order[id]': x => x.order.id });
+  }
+  if (request.method === 'GET' && url.pathname === '/api/v1/CreditNote') {
+    data.objects = page([
+      { id: '31', creditNoteNumber: 'GU-1', creditNoteDate: '2026-05-01T00:00:00+02:00', status: '200', sumNet: '10', sumGross: '11.9', contact: { id: '10', name: 'Kunde GmbH' } },
+    ], { 'contact[id]': x => x.contact.id });
+  }
+  if (request.method === 'GET' && url.pathname === '/api/v1/CreditNotePos') {
+    data.objects = page([{ id: '71', positionNumber: '1', name: 'Gutschrift Kaffee', quantity: '1', priceNet: '10', creditNote: { id: '31' } }], { 'creditNote[id]': x => x.creditNote.id });
+  }
+  if (request.method === 'GET' && url.pathname === '/api/v1/Voucher') {
+    data.objects = page([
+      { id: '41', voucherDate: '2026-06-01T00:00:00+02:00', description: 'RE 4711', supplierName: 'Großhandel Meier', status: '100', creditDebit: 'C', sumNet: '200', sumGross: '238', supplier: { id: '12', name: 'Großhandel Meier' } },
+      { id: '42', voucherDate: '2026-06-02T00:00:00+02:00', description: 'Tankquittung', supplierName: 'Tankstelle', status: '1000', creditDebit: 'C', sumNet: '50', sumGross: '59.5' },
+    ], { creditDebit: x => x.creditDebit });
+  }
+  if (request.method === 'GET' && url.pathname === '/api/v1/VoucherPos') {
+    data.objects = page([
+      { id: '81', voucher: { id: '41' }, comment: 'Kaffeebohnen', sumNet: '200', taxRate: '7' },
+      { id: '82', voucher: { id: '42' }, comment: 'Diesel', sumNet: '50', taxRate: '19' },
+    ], { 'voucher[id]': x => x.voucher.id });
+  }
+  if (request.method === 'GET' && url.pathname === '/api/v1/Contact') {
+    data.objects = page([
+      { id: '10', name: 'Kunde GmbH', customerNumber: '1000', category: { id: '3' } },
+      { id: '11', name: 'Bäckerei Schulz', customerNumber: '1001', category: { id: '3' } },
+      { id: '12', name: 'Großhandel Meier', customerNumber: '2000', category: { id: '4' } },
+      { id: '13', name: null, surename: 'Anna', familyname: 'Schulz', customerNumber: '1002', category: { id: '3' }, parent: { id: '11' } },
+    ], { customerNumber: x => x.customerNumber, 'category[id]': x => x.category.id });
+  }
   const inv = /^\/api\/v1\/Invoice\/(\d+)$/.exec(url.pathname);
   if (request.method === 'GET' && inv) data.objects = [{ id: inv[1], invoiceNumber: 'RE-' + inv[1], sumGross: '50', status: '1000', addressName: 'Kunde GmbH' }];
   // Voucher lookups carry creditDebit: voucher 2 is a revenue voucher (D), all others are expenses (C).
