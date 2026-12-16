@@ -10,7 +10,7 @@ import { mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from "@modelconte
 import { requireBearerAuth } from "@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js";
 import { hostHeaderValidation } from "@modelcontextprotocol/sdk/server/middleware/hostHeaderValidation.js";
 import { createSevdeskClient, SEVDESK_BASE_URL, type SevdeskClient } from "./client.js";
-import { createMcpServer } from "./server.js";
+import { createMcpServer, VERSION } from "./server.js";
 import { ALL_SCOPES, type Scope } from "./permissions.js";
 import { JsonStore } from "./auth/store.js";
 import { UserDirectory } from "./auth/users.js";
@@ -197,5 +197,5 @@ process.on("SIGHUP", () => {
 });
 
 app.listen(PORT, "0.0.0.0", () => {
-  console.error(`sevdesk MCP (HTTP+OAuth) listening on :${PORT}, endpoint ${MCP_URL.href}`);
+  console.error(`sevdesk MCP ${VERSION} (HTTP+OAuth) listening on :${PORT}, endpoint ${MCP_URL.href}`);
 });

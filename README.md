@@ -1,6 +1,24 @@
 # mcp-sevdesk
 
+[![Docker Hub](https://img.shields.io/docker/v/mkrasselt1/mcp-sevdesk?sort=semver&label=Docker%20Hub&logo=docker)](https://hub.docker.com/r/mkrasselt1/mcp-sevdesk)
+[![Docker Pulls](https://img.shields.io/docker/pulls/mkrasselt1/mcp-sevdesk?logo=docker)](https://hub.docker.com/r/mkrasselt1/mcp-sevdesk)
+[![CI](https://github.com/mkrasselt1/mcp-sevdesk-docker/actions/workflows/ci.yml/badge.svg)](https://github.com/mkrasselt1/mcp-sevdesk-docker/actions/workflows/ci.yml)
+
 Ein MCP (Model Context Protocol) Server für die sevdesk API. Ermöglicht die Integration von sevdesk-Buchhaltungsfunktionen in Claude und andere MCP-kompatible Anwendungen.
+
+**Docker-Image:** [`mkrasselt1/mcp-sevdesk`](https://hub.docker.com/r/mkrasselt1/mcp-sevdesk) auf Docker Hub
+(alternativ [`ghcr.io/mkrasselt1/mcp-sevdesk-docker`](https://github.com/mkrasselt1/mcp-sevdesk-docker/pkgs/container/mcp-sevdesk-docker)) ·
+**Quellcode:** [github.com/mkrasselt1/mcp-sevdesk-docker](https://github.com/mkrasselt1/mcp-sevdesk-docker)
+
+## Schnellstart mit Docker
+
+```bash
+docker pull mkrasselt1/mcp-sevdesk:latest
+# docker-compose.yml und .env (aus .env.example) in einen Ordner legen, dann:
+docker compose up -d
+```
+
+Details zu Betrieb, Benutzern und Plesk: siehe [Remote-Server mit OAuth](#remote-server-mit-oauth-docker--plesk).
 
 ## Features
 
@@ -270,18 +288,46 @@ In einer `.env`-Datei für `docker compose` jedes `$` im Hash als `$$` schreiben
 
 Nach Änderungen an `users.json`: Container neu starten oder `docker kill -s HUP mcp-sevdesk`.
 
-### Image bauen und zu Docker Hub pushen
+### Image-Quellen
+
+| Registry | Image | Aktualisierung |
+|----------|-------|----------------|
+| Docker Hub | [`mkrasselt1/mcp-sevdesk`](https://hub.docker.com/r/mkrasselt1/mcp-sevdesk) (`latest`, Version wie `2.0.0`, `sha-…`) | automatisch bei jedem Push auf `master`, sobald die Secrets `DOCKERHUB_USERNAME` und `DOCKERHUB_TOKEN` im GitHub-Repo hinterlegt sind; sonst manuell (siehe unten) |
+| GitHub Container Registry | [`ghcr.io/mkrasselt1/mcp-sevdesk-docker`](https://github.com/mkrasselt1/mcp-sevdesk-docker/pkgs/container/mcp-sevdesk-docker) (`latest`, Version, `sha-…`) | automatisch bei jedem Push auf `master` |
+
+Beide werden vom Workflow `docker.yml` erst nach bestandenen Tests gebaut. Für Docker Hub einmalig einrichten:
+1. Docker Hub → *Account settings → Personal access tokens* → Token mit *Read & Write* anlegen.
+2. GitHub → Repository → *Settings → Secrets and variables → Actions* → `DOCKERHUB_USERNAME` (z. B. `mkrasselt1`) und `DOCKERHUB_TOKEN` anlegen.
+3. Workflow *Docker image* unter *Actions* einmal manuell starten (*Run workflow*) oder auf `master` pushen.
+
+`docker-compose.yml` nutzt standardmäßig `mkrasselt1/mcp-sevdesk:latest`; mit `MCP_IMAGE=ghcr.io/mkrasselt1/mcp-sevdesk-docker:latest`
+in der `.env` wird stattdessen das automatisch gebaute GHCR-Image verwendet. Welche Version gerade läuft, steht beim Start im Container-Log
+(`docker logs mcp-sevdesk`).
+
+### Image von Hand bauen und zu Docker Hub pushen
+
+Nur nötig ohne die Secrets oben. Version aus `package.json` übernehmen (z. B. `2.0.0`):
 
 ```bash
 docker login
-docker build -t mkrasselt1/mcp-sevdesk:1.4.0 -t mkrasselt1/mcp-sevdesk:latest .
-docker push mkrasselt1/mcp-sevdesk:1.4.0
+docker build -t mkrasselt1/mcp-sevdesk:2.0.0 -t mkrasselt1/mcp-sevdesk:latest .
+docker push mkrasselt1/mcp-sevdesk:2.0.0
 docker push mkrasselt1/mcp-sevdesk:latest
 ```
 
-Das Image enthält keine Secrets – alle Zugangsdaten
-kommen erst zur Laufzeit über Umgebungsvariablen. Alternativ baut der GitHub-Workflow `docker.yml` automatisch nach GHCR
-(`ghcr.io/mkrasselt1/mcp-sevdesk-docker`).
+Das Image enthält keine Secrets – alle Zugangsdaten kommen erst zur Laufzeit über Umgebungsvariablen.
+
+### Auf eine neue Version aktualisieren
+
+Im Ordner mit `docker-compose.yml`:
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+In Plesk: *Docker → Container → mcp-sevdesk → Neu erstellen* bzw. das Image neu ziehen. Die Daten (Benutzer, Tokens) liegen im Volume
+`mcp-sevdesk-data` und bleiben erhalten.
 
 ### Deployment in Plesk
 

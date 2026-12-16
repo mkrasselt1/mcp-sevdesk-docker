@@ -5,7 +5,7 @@
  */
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createSevdeskClient } from "./client.js";
-import { createMcpServer } from "./server.js";
+import { createMcpServer, VERSION } from "./server.js";
 import { ALL_SCOPES, parseScopes } from "./permissions.js";
 
 const API_TOKEN = process.env.SEVDESK_API_TOKEN;
@@ -25,7 +25,7 @@ const server = createMcpServer(createSevdeskClient(API_TOKEN), scopes);
 async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  console.error(`sevdesk MCP server running on stdio (scopes: ${scopes.join(" ")})`);
+  console.error(`sevdesk MCP server ${VERSION} running on stdio (scopes: ${scopes.join(" ")})`);
 }
 
 main().catch((error) => {

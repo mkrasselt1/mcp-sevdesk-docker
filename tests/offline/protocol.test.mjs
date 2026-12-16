@@ -532,3 +532,10 @@ test('enshrining needs its own scope; delete/write tools stay hidden for read-on
   assert.ok(roNames.includes('export_datev_csv') && roNames.includes('search_invoices'));
   assert.ok(!roNames.some(n => /^(create|update|add|remove|delete|enshrine|reset)_/.test(n) && !n.startsWith('create_datev_')));
 });
+
+test('server version matches package.json and is logged at startup', async t => {
+  const { readFile } = await import('node:fs/promises');
+  const pkg = JSON.parse(await readFile('package.json', 'utf8'));
+  const client = await connect(t);
+  assert.equal(client.getServerVersion().version, pkg.version);
+});

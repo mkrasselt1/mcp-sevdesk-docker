@@ -24,6 +24,9 @@ import {
 } from "./tools/index.js";
 import { TOOL_SCOPES, type Scope } from "./permissions.js";
 
+/** Server version, reported to MCP clients and in the startup log (keep in sync with package.json). */
+export const VERSION = "2.0.0";
+
 // Combine all tools
 export const allTools = {
   ...contactTools,
@@ -63,7 +66,7 @@ export function createMcpServer(client: SevdeskClient, scopes: readonly Scope[])
   const allowed = new Set<string>(toolsForScopes(scopes));
 
   const server = new Server(
-    { name: "mcp-sevdesk", version: "2.0.0" },
+    { name: "mcp-sevdesk", version: VERSION },
     { capabilities: { tools: {} } }
   );
 
