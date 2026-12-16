@@ -58,9 +58,117 @@ const cases = [
   ['update_tag', { tagId: 1, name: 'Updated' }, 'PUT', '/Tag/1'],
   ['delete_tag', { tagId: 1 }, 'DELETE', '/Tag/1'],
   ['list_tag_relations', {}, 'GET', '/TagRelation'],
+  // full API: complex tools are covered by dedicated tests below
+  ...['create_invoice', 'update_invoice', 'add_invoice_positions', 'update_invoice_position', 'remove_invoice_positions',
+    'create_order', 'update_order', 'add_order_positions', 'update_order_position', 'remove_order_positions',
+    'create_credit_note', 'update_credit_note', 'add_credit_note_positions', 'update_credit_note_position', 'remove_credit_note_positions',
+    'create_voucher', 'update_voucher', 'add_voucher_positions', 'remove_voucher_positions'].map(n => [n, undefined, null, null]),
+  ['create_invoice_from_order', { orderId: 21, partialType: 'AR', type: 'percentage', amount: 30 }, 'POST', '/Invoice/Factory/createInvoiceFromOrder'],
+  ['create_invoice_reminder', { invoiceId: 1 }, 'POST', '/Invoice/Factory/createInvoiceReminder'],
+  ['reset_invoice_to_draft', { invoiceId: 1 }, 'PUT', '/Invoice/1/resetToDraft'],
+  ['reset_invoice_to_open', { invoiceId: 1 }, 'PUT', '/Invoice/1/resetToOpen'],
+  ['enshrine_invoice', { invoiceId: 1 }, 'PUT', '/Invoice/1/enshrine'],
+  ['render_invoice', { invoiceId: 1 }, 'POST', '/Invoice/1/render'],
+  ['change_invoice_parameter', { invoiceId: 1, key: 'language', value: 'en_US' }, 'PUT', '/Invoice/1/changeParameter'],
+  ['get_invoice_is_partially_paid', { invoiceId: 1 }, 'GET', '/Invoice/1/getIsPartiallyPaid'],
+  ['get_invoice_xml', { invoiceId: 1 }, 'GET', '/Invoice/1/getXml'],
+  ['list_orders', { status: '200' }, 'GET', '/Order'],
+  ['get_order', { orderId: 21 }, 'GET', '/Order/21'],
+  ['delete_order', { orderId: 21 }, 'DELETE', '/Order/21'],
+  ['get_order_pdf', { orderId: 21 }, 'GET', '/Order/21/getPdf'],
+  ['send_order_by_email', { orderId: 21, toEmail: 'fixture@example.invalid', subject: 'S', text: 'T' }, 'POST', '/Order/21/sendViaEmail'],
+  ['mark_order_as_sent', { orderId: 21, sendType: 'VPDF' }, 'PUT', '/Order/21/sendBy'],
+  ['change_order_parameter', { orderId: 21, key: 'template', value: '12' }, 'PUT', '/Order/21/changeParameter'],
+  ['get_order_discounts', { orderId: 21 }, 'GET', '/Order/21/getDiscounts'],
+  ['get_order_related_objects', { orderId: 21 }, 'GET', '/Order/21/getRelatedObjects'],
+  ['create_packing_list_from_order', { orderId: 21 }, 'POST', '/Order/Factory/createPackingListFromOrder'],
+  ['create_contract_note_from_order', { orderId: 21 }, 'POST', '/Order/Factory/createContractNoteFromOrder'],
+  ['get_order_position', { orderPosId: 61 }, 'GET', '/OrderPos/61'],
+  ['list_credit_notes', {}, 'GET', '/CreditNote'],
+  ['get_credit_note', { creditNoteId: 31 }, 'GET', '/CreditNote/31'],
+  ['delete_credit_note', { creditNoteId: 31 }, 'DELETE', '/CreditNote/31'],
+  ['create_credit_note_from_invoice', { invoiceId: 1 }, 'POST', '/CreditNote/Factory/createFromInvoice'],
+  ['create_credit_note_from_voucher', { voucherId: 1 }, 'POST', '/CreditNote/Factory/createFromVoucher'],
+  ['get_credit_note_pdf', { creditNoteId: 31 }, 'GET', '/CreditNote/31/getPdf'],
+  ['send_credit_note_by_email', { creditNoteId: 31, toEmail: 'fixture@example.invalid', subject: 'S', text: 'T' }, 'POST', '/CreditNote/31/sendViaEmail'],
+  ['mark_credit_note_as_sent', { creditNoteId: 31, sendType: 'VM' }, 'PUT', '/CreditNote/31/sendBy'],
+  ['send_credit_note_by_print', { creditNoteId: 31, sendType: 'VPR' }, 'GET', '/CreditNote/31/sendByWithRender'],
+  ['book_credit_note', { creditNoteId: 31, ...booking }, 'PUT', '/CreditNote/31/bookAmount'],
+  ['change_credit_note_parameter', { creditNoteId: 31, key: 'letterpaper', value: '3' }, 'PUT', '/CreditNote/31/changeParameter'],
+  ['reset_credit_note_to_draft', { creditNoteId: 31 }, 'PUT', '/CreditNote/31/resetToDraft'],
+  ['reset_credit_note_to_open', { creditNoteId: 31 }, 'PUT', '/CreditNote/31/resetToOpen'],
+  ['enshrine_credit_note', { creditNoteId: 31 }, 'PUT', '/CreditNote/31/enshrine'],
+  ['reset_voucher_to_draft', { voucherId: 1 }, 'PUT', '/Voucher/1/resetToDraft'],
+  ['reset_voucher_to_open', { voucherId: 1 }, 'PUT', '/Voucher/1/resetToOpen'],
+  ['enshrine_voucher', { voucherId: 1 }, 'PUT', '/Voucher/1/enshrine'],
+  ['get_next_customer_number', {}, 'GET', '/Contact/Factory/getNextCustomerNumber'],
+  ['check_customer_number_availability', { customerNumber: '1000' }, 'GET', '/Contact/Mapper/checkCustomerNumberAvailability'],
+  ['find_contacts_by_custom_field_value', { customFieldName: 'Kundennr alt', value: 'K-1' }, 'GET', '/Contact/Factory/findContactsByCustomFieldValue'],
+  ['get_contact_tabs_item_count', { contactId: 10 }, 'GET', '/Contact/10/getTabsItemCount'],
+  ['list_contact_addresses', { contactId: 10 }, 'GET', '/ContactAddress'],
+  ['get_contact_address', { contactAddressId: 3 }, 'GET', '/ContactAddress/3'],
+  ['create_contact_address', { contactId: 10, street: 'Hauptstr. 1', zip: '01067', city: 'Dresden' }, 'POST', '/ContactAddress'],
+  ['update_contact_address', { contactAddressId: 3, city: 'Leipzig' }, 'PUT', '/ContactAddress/3'],
+  ['delete_contact_address', { contactAddressId: 3 }, 'DELETE', '/ContactAddress/3'],
+  ['list_communication_ways', { contactId: 10, type: 'EMAIL' }, 'GET', '/CommunicationWay'],
+  ['get_communication_way', { communicationWayId: 4 }, 'GET', '/CommunicationWay/4'],
+  ['create_communication_way', { contactId: 10, type: 'EMAIL', value: 'info@example.invalid', main: true }, 'POST', '/CommunicationWay'],
+  ['update_communication_way', { communicationWayId: 4, value: '+49 351 123' }, 'PUT', '/CommunicationWay/4'],
+  ['delete_communication_way', { communicationWayId: 4 }, 'DELETE', '/CommunicationWay/4'],
+  ['list_communication_way_keys', {}, 'GET', '/CommunicationWayKey'],
+  ['list_accounting_contacts', { contactId: 10 }, 'GET', '/AccountingContact'],
+  ['get_accounting_contact', { accountingContactId: 6 }, 'GET', '/AccountingContact/6'],
+  ['create_accounting_contact', { contactId: 10, debitorNumber: 10000 }, 'POST', '/AccountingContact'],
+  ['update_accounting_contact', { accountingContactId: 6, creditorNumber: 70000 }, 'PUT', '/AccountingContact/6'],
+  ['delete_accounting_contact', { accountingContactId: 6 }, 'DELETE', '/AccountingContact/6'],
+  ['list_contact_custom_fields', {}, 'GET', '/ContactCustomField'],
+  ['get_contact_custom_field', { contactCustomFieldId: 7 }, 'GET', '/ContactCustomField/7'],
+  ['create_contact_custom_field', { contactId: 10, contactCustomFieldSettingId: 2, value: 'Gold' }, 'POST', '/ContactCustomField'],
+  ['update_contact_custom_field', { contactCustomFieldId: 7, value: 'Silber' }, 'PUT', '/ContactCustomField/7'],
+  ['delete_contact_custom_field', { contactCustomFieldId: 7 }, 'DELETE', '/ContactCustomField/7'],
+  ['list_contact_custom_field_settings', {}, 'GET', '/ContactCustomFieldSetting'],
+  ['get_contact_custom_field_setting', { contactCustomFieldSettingId: 2 }, 'GET', '/ContactCustomFieldSetting/2'],
+  ['create_contact_custom_field_setting', { name: 'Kundenstatus' }, 'POST', '/ContactCustomFieldSetting'],
+  ['update_contact_custom_field_setting', { contactCustomFieldSettingId: 2, description: 'Status' }, 'PUT', '/ContactCustomFieldSetting/2'],
+  ['delete_contact_custom_field_setting', { contactCustomFieldSettingId: 2 }, 'DELETE', '/ContactCustomFieldSetting/2'],
+  ['get_contact_custom_field_setting_reference_count', { contactCustomFieldSettingId: 2 }, 'GET', '/ContactCustomFieldSetting/2/getReferenceCount'],
+  ['export_invoices_csv', { startDate: '2026-01-01', contactId: 10 }, 'GET', '/Export/invoiceCsv'],
+  ['export_invoices_zip', {}, 'GET', '/Export/invoiceZip'],
+  ['export_credit_notes_csv', {}, 'GET', '/Export/creditNoteCsv'],
+  ['export_vouchers_csv', { startPayDate: '2026-01-01' }, 'GET', '/Export/voucherListCsv'],
+  ['export_vouchers_zip', {}, 'GET', '/Export/voucherZip'],
+  ['export_transactions_csv', { checkAccountId: 1 }, 'GET', '/Export/transactionsCsv'],
+  ['export_contacts_csv', { city: 'Dresden' }, 'GET', '/Export/contactListCsv'],
+  ['export_datev_csv', { startDate: '1767225600', endDate: '1798761599', scope: 'EXTCD' }, 'GET', '/Export/datevCSV'],
+  ['create_datev_csv_zip_export_job', { startDate: '2026-01-01', endDate: '2026-12-31', scope: 'EX' }, 'GET', '/Export/createDatevCsvZipExportJob'],
+  ['create_datev_xml_zip_export_job', { startDate: '2026-01-01', endDate: '2026-12-31', scope: 'EX' }, 'GET', '/Export/createDatevXmlZipExportJob'],
+  ['generate_export_download_hash', { jobId: 'job-1' }, 'GET', '/Progress/generateDownloadHash'],
+  ['get_export_progress', { hash: 'abc' }, 'GET', '/Progress/getProgress'],
+  ['get_export_job_download_info', { jobId: 'job-1' }, 'GET', '/ExportJob/jobDownloadInfo'],
+  ['report_invoice_list', { invoiceType: ['RE'] }, 'GET', '/Report/invoicelist'],
+  ['report_order_list', { orderType: 'AN' }, 'GET', '/Report/orderlist'],
+  ['report_voucher_list', {}, 'GET', '/Report/voucherlist'],
+  ['report_contact_list', {}, 'GET', '/Report/contactlist'],
+  ['create_clearing_account', { name: 'Kasse', accountingNumber: 1000 }, 'POST', '/CheckAccount/Factory/clearingAccount'],
+  ['create_file_import_account', { name: 'Sparkasse', importType: 'CSV' }, 'POST', '/CheckAccount/Factory/fileImportAccount'],
+  ['update_check_account', { checkAccountId: 1, name: 'Hauptkonto', defaultAccount: true }, 'PUT', '/CheckAccount/1'],
+  ['delete_check_account', { checkAccountId: 1 }, 'DELETE', '/CheckAccount/1'],
+  ['update_transaction', { transactionId: 5, paymtPurpose: 'RE-1' }, 'PUT', '/CheckAccountTransaction/5'],
+  ['delete_transaction', { transactionId: 5 }, 'DELETE', '/CheckAccountTransaction/5'],
+  ['enshrine_transaction', { transactionId: 5 }, 'PUT', '/CheckAccountTransaction/5/enshrine'],
+  ['get_receipt_guidance_all_accounts', {}, 'GET', '/ReceiptGuidance/forAllAccounts'],
+  ['get_receipt_guidance_for_account_number', { accountNumber: 4930 }, 'GET', '/ReceiptGuidance/forAccountNumber'],
+  ['get_receipt_guidance_for_tax_rule', { taxRule: 'USTPFL_UMS_EINN' }, 'GET', '/ReceiptGuidance/forTaxRule'],
+  ['get_receipt_guidance_for_revenue', {}, 'GET', '/ReceiptGuidance/forRevenue'],
+  ['get_receipt_guidance_for_expense', {}, 'GET', '/ReceiptGuidance/forExpense'],
+  ['get_text_placeholders', { objectName: 'Invoice' }, 'GET', '/Textparser/fetchDictionaryEntriesByType'],
+  ['get_bookkeeping_system_version', {}, 'GET', '/Tools/bookkeepingSystemVersion'],
+  ['list_letterpapers', {}, 'GET', '/DocServer/getLetterpapersWithThumb'],
+  ['list_document_templates', { type: 'Invoice' }, 'GET', '/DocServer/getTemplatesWithThumb'],
+  ['update_export_config', { sevClientId: 99, accountantNumber: 1234, accountantClientNumber: 5678, accountingYearBegin: '2026-01-01' }, 'PUT', '/SevClient/99/updateExportConfig'],
 ];
 
-test('all 43 tools preserve discovery and authenticated HTTP dispatch after the Zod update', async t => {
+test('all tools preserve discovery and authenticated HTTP dispatch after the Zod update', async t => {
   const client = await connect(t);
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(x => x.name).sort(), cases.map(x => x[0]).sort());
@@ -71,6 +179,7 @@ test('all 43 tools preserve discovery and authenticated HTTP dispatch after the 
   assert.deepEqual(schema('get_contact').required, ['contactId']);
   assert.equal(schema('list_contacts').required, undefined);
   for (const [name, args, method, path] of cases) {
+    if (args === undefined) continue; // listed only, exercised in a dedicated test
     const response = await client.callTool({ name, arguments: args });
     assert.ok(!response.isError, name + ': ' + JSON.stringify(response));
     const result = JSON.parse(response.content[0].text);
@@ -304,4 +413,122 @@ test('search_orders, search_credit_notes, search_vouchers and search_contacts', 
   assert.deepEqual((await call('search_contacts', { query: 'schulz', organisationsOnly: true })).results.map(x => x.id), ['11']);
   assert.deepEqual((await call('get_order_positions', { orderId: 22 })).positions.map(p => p.name), ['Wartungsvertrag']);
   assert.equal((await call('get_credit_note_positions', { creditNoteId: 31 })).count, 1);
+});
+
+const callJson = async (client, name, args) => {
+  const r = await client.callTool({ name, arguments: args });
+  assert.ok(!r.isError, name + ': ' + JSON.stringify(r));
+  return JSON.parse(r.content[0].text);
+};
+const callError = async (client, name, args, re) => {
+  const r = await client.callTool({ name, arguments: args });
+  assert.equal(r.isError, true, name + ' should fail');
+  assert.match(r.content[0].text, re, name);
+};
+
+test('draft invoices: create, edit header, add/update/remove positions', async t => {
+  const client = await connect(t);
+  // create: contact person is taken from an existing invoice, positions from the article
+  const created = await callJson(client, 'create_invoice', { contactId: 10, date: '2026-12-16', header: 'Rechnung Kaffee', timeToPay: 14,
+    positions: [{ partId: 100, quantity: 3 }, { name: 'Anfahrt', price: 25 }] });
+  assert.deepEqual([created.method, created.path], ['POST', '/Invoice/Factory/saveInvoice']);
+  const inv = created.body.invoice;
+  assert.deepEqual([inv.status, inv.contact, inv.contactPerson, inv.taxRule, inv.invoiceType, inv.invoiceDate, inv.timeToPay, inv.mapAll],
+    [100, { id: 10, objectName: 'Contact' }, { id: 5, objectName: 'SevUser' }, { id: 1, objectName: 'TaxRule' }, 'RE', '2026-12-16', 14, true]);
+  assert.deepEqual(created.body.invoicePosSave.map(p => [p.name, p.quantity, p.price, p.taxRate, p.unity.id, p.part?.id, p.positionNumber]),
+    [['Kaffee Crema 1kg', 3, 12.5, 7, 1, 100, 1], ['Anfahrt', 1, 25, 19, 1, undefined, 2]]);
+  assert.equal(created.body.invoicePosDelete, null);
+  // header update keeps the other fields of the draft
+  const upd = await callJson(client, 'update_invoice', { invoiceId: 7, header: 'Neu', timeToPay: 30 });
+  assert.deepEqual([upd.body.invoice.id, upd.body.invoice.header, upd.body.invoice.timeToPay, upd.body.invoice.invoiceNumber, upd.body.invoice.contact],
+    [7, 'Neu', 30, 'RE-7', { id: 10, objectName: 'Contact' }]);
+  assert.equal(upd.body.invoice.create, undefined);
+  // add positions continues the numbering after the highest existing one (3)
+  const add = await callJson(client, 'add_invoice_positions', { invoiceId: 7, positions: [{ name: 'Milch', price: 1.2, quantity: 10, taxRate: 7 }] });
+  assert.deepEqual(add.body.invoicePosSave.map(p => [p.name, p.positionNumber, p.id]), [['Milch', 4, undefined]]);
+  // update merges into the existing position
+  const up = await callJson(client, 'update_invoice_position', { invoiceId: 7, positionId: 57, quantity: 5 });
+  assert.deepEqual(up.body.invoicePosSave.map(p => [p.id, p.name, p.quantity, p.price, p.taxRate]), [[57, 'Entwurfsposten', 5, 5, 19]]);
+  // remove
+  const rm = await callJson(client, 'remove_invoice_positions', { invoiceId: 7, positionIds: [58] });
+  assert.deepEqual(rm.body.invoicePosDelete, [{ id: 58, objectName: 'InvoicePos' }]);
+  assert.equal(rm.body.invoicePosSave, null);
+  // guards
+  await callError(client, 'add_invoice_positions', { invoiceId: 1, positions: [{ name: 'X', price: 1 }] }, /status 1000.*draft/);
+  await callError(client, 'update_invoice', { invoiceId: 8, header: 'X' }, /enshrined/);
+  await callError(client, 'update_invoice_position', { invoiceId: 7, positionId: 51, quantity: 1 }, /does not belong/);
+  await callError(client, 'remove_invoice_positions', { invoiceId: 7, positionIds: [51] }, /do not belong/);
+  await assert.rejects(client.callTool({ name: 'add_invoice_positions', arguments: { invoiceId: 7, positions: [{ quantity: 1 }] } }), /Invalid parameters/);
+});
+
+test('orders and credit notes: create and edit with positions', async t => {
+  const client = await connect(t);
+  const order = await callJson(client, 'create_order', { contactId: 10, orderType: 'AB', positions: [{ name: 'Automat', price: 900 }] });
+  assert.deepEqual([order.path, order.body.order.orderType, order.body.order.version, order.body.order.status, order.body.orderPosSave[0].objectName],
+    ['/Order/Factory/saveOrder', 'AB', 0, 100, 'OrderPos']);
+  const upd = await callJson(client, 'update_order', { orderId: 21, header: 'Angebot neu', status: '500' });
+  assert.deepEqual([upd.method, upd.path, upd.body], ['PUT', '/Order/21', { header: 'Angebot neu', status: 500 }]);
+  await callError(client, 'update_order', { orderId: 23, header: 'x' }, /status 1000/);
+  const pos = await callJson(client, 'update_order_position', { orderId: 21, positionId: 61, price: 850 });
+  assert.deepEqual([pos.method, pos.path, pos.body.price, pos.body.name, pos.body.id], ['PUT', '/OrderPos/61', 850, 'Kaffeeautomat X1', undefined]);
+  assert.deepEqual(await callJson(client, 'remove_order_positions', { orderId: 21, positionIds: [61] }), { deleted: [61] });
+  const add = await callJson(client, 'add_order_positions', { orderId: 21, positions: [{ name: 'Wartung', price: 99 }] });
+  assert.deepEqual([add.body.order.id, add.body.orderPosSave[0].positionNumber], [21, 2]);
+
+  const cn = await callJson(client, 'create_credit_note', { contactId: 10, bookingCategory: 'PROVISION', positions: [{ name: 'Provision', price: 50 }] });
+  assert.deepEqual([cn.path, cn.body.creditNote.bookingCategory, cn.body.creditNotePosSave[0].objectName], ['/CreditNote/Factory/saveCreditNote', 'PROVISION', 'CreditNotePos']);
+  const cnAdd = await callJson(client, 'add_credit_note_positions', { creditNoteId: 31, positions: [{ name: 'Bonus', price: 5 }] });
+  assert.deepEqual([cnAdd.body.creditNote.id, cnAdd.body.creditNote.bookingCategory], [31, 'PROVISION']);
+  const cnUpd = await callJson(client, 'update_credit_note', { creditNoteId: 31, footText: 'Danke' });
+  assert.deepEqual([cnUpd.method, cnUpd.path, cnUpd.body], ['PUT', '/CreditNote/31', { footText: 'Danke' }]);
+});
+
+test('vouchers: create with booking lines, edit, guards', async t => {
+  const client = await connect(t);
+  const v = await callJson(client, 'create_voucher', { creditDebit: 'C', voucherDate: '2026-12-01', supplierName: 'Baumarkt', description: 'BM-77',
+    positions: [{ accountDatevId: 123, sum: 100, taxRate: 19, comment: 'Werkzeug' }, { accountDatevId: 124, sum: 11.9, net: false, taxRate: 19 }], filename: 'abc.pdf' });
+  assert.deepEqual([v.path, v.body.voucher.status, v.body.voucher.taxRule, v.body.voucher.creditDebit, v.body.filename],
+    ['/Voucher/Factory/saveVoucher', 50, { id: 9, objectName: 'TaxRule' }, 'C', 'abc.pdf']);
+  assert.deepEqual(v.body.voucherPosSave.map(p => [p.accountDatev.id, p.net, p.sumNet, p.sumGross]), [[123, true, 100, undefined], [124, false, undefined, 11.9]]);
+  const upd = await callJson(client, 'update_voucher', { voucherId: 1, description: 'BM-78', status: '100' });
+  assert.deepEqual([upd.method, upd.path, upd.body], ['PUT', '/Voucher/1', { description: 'BM-78', status: 100 }]);
+  const add = await callJson(client, 'add_voucher_positions', { voucherId: 41, positions: [{ accountDatevId: 5, sum: 3, taxRate: 7 }] });
+  assert.deepEqual([add.body.voucher.id, add.body.voucher.taxRule, add.body.voucherPosSave.length], [41, { id: 9, objectName: 'TaxRule' }, 1]);
+  const rm = await callJson(client, 'remove_voucher_positions', { voucherId: 41, positionIds: [81] });
+  assert.deepEqual(rm.body.voucherPosDelete, [{ id: 81, objectName: 'VoucherPos' }]);
+  await callError(client, 'remove_voucher_positions', { voucherId: 41, positionIds: [82] }, /do not belong/);
+  await callError(client, 'update_voucher', { voucherId: 3, description: 'x' }, /paid/);
+});
+
+test('exports build the sevQuery filter and never enshrine', async t => {
+  const client = await connect(t);
+  const csv = await callJson(client, 'export_invoices_csv', { startDate: '2026-01-01', contactId: 10, invoiceType: ['RE', 'SR'], limit: 50 });
+  assert.deepEqual(csv.query, {
+    download: 'false', 'sevQuery[limit]': '50', 'sevQuery[modelName]': 'Invoice', 'sevQuery[objectName]': 'SevQuery',
+    'sevQuery[filter][startDate]': '2026-01-01', 'sevQuery[filter][contact][id]': '10', 'sevQuery[filter][contact][objectName]': 'Contact',
+    'sevQuery[filter][invoiceType][0]': 'RE', 'sevQuery[filter][invoiceType][1]': 'SR',
+  });
+  assert.equal((await callJson(client, 'export_datev_csv', { startDate: '1767225600', endDate: '1798761599', scope: 'EX' })).query.enshrine, 'false');
+  assert.equal((await callJson(client, 'create_datev_csv_zip_export_job', { startDate: '2026-01-01', endDate: '2026-12-31', scope: 'EX' })).query.enshrineDocuments, 'false');
+  await assert.rejects(client.callTool({ name: 'export_datev_csv', arguments: { startDate: '1', endDate: '2', scope: 'Q' } }), /Invalid parameters/);
+});
+
+test('e-mail guardrails also apply to orders and credit notes', async t => {
+  const client = await connect(t, { EMAIL_ALLOWED_RECIPIENTS: '@example.invalid' });
+  await callError(client, 'send_order_by_email', { orderId: 21, toEmail: 'evil@attacker.test', subject: 'S', text: 'T' }, /EMAIL_ALLOWED_RECIPIENTS/);
+  await callError(client, 'send_credit_note_by_email', { creditNoteId: 31, toEmail: 'a@example.invalid', bccEmail: 'b@example.invalid', subject: 'S', text: 'T' }, /BCC/);
+  const ok = await callJson(client, 'send_order_by_email', { orderId: 21, toEmail: 'a@example.invalid', subject: 'S', text: 'T' });
+  assert.equal(ok.body.toEmail, 'a@example.invalid');
+});
+
+test('enshrining needs its own scope; delete/write tools stay hidden for read-only clients', async t => {
+  const client = await connect(t, { SEVDESK_SCOPES: 'sevdesk:read sevdesk:write sevdesk:booking sevdesk:delete' });
+  const names = (await client.listTools()).tools.map(x => x.name);
+  assert.ok(names.includes('create_invoice') && names.includes('delete_order'));
+  assert.ok(!names.some(n => n.startsWith('enshrine_')));
+  await assert.rejects(client.callTool({ name: 'enshrine_invoice', arguments: { invoiceId: 1 } }), /requires scope sevdesk:enshrine/);
+  const ro = await connect(t, { SEVDESK_SCOPES: 'sevdesk:read' });
+  const roNames = (await ro.listTools()).tools.map(x => x.name);
+  assert.ok(roNames.includes('export_datev_csv') && roNames.includes('search_invoices'));
+  assert.ok(!roNames.some(n => /^(create|update|add|remove|delete|enshrine|reset)_/.test(n) && !n.startsWith('create_datev_')));
 });

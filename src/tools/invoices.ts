@@ -1,26 +1,7 @@
 import { z } from "zod";
 import type { SevdeskClient } from "../client.js";
 import { summarizePosition } from "./document-search.js";
-
-/**
- * Optional recipient allowlist (EMAIL_ALLOWED_RECIPIENTS="a@b.de,@kunde.de").
- * Limits what a prompt-injected model can exfiltrate via send_invoice_by_email.
- */
-function assertRecipientAllowed(email: string): void {
-  const list = (process.env.EMAIL_ALLOWED_RECIPIENTS ?? "")
-    .split(",")
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
-  if (list.length === 0) {
-    if (process.env.EMAIL_ALLOW_ANY_RECIPIENT === "true") return;
-    throw new Error("Sending e-mails is disabled: set EMAIL_ALLOWED_RECIPIENTS (or EMAIL_ALLOW_ANY_RECIPIENT=true) on the server");
-  }
-  const addr = email.toLowerCase();
-  const domain = addr.slice(addr.lastIndexOf("@"));
-  if (!list.includes(addr) && !list.includes(domain)) {
-    throw new Error(`Recipient ${email} is not in EMAIL_ALLOWED_RECIPIENTS`);
-  }
-}
+import { emailBody, emailShape, type EmailParams } from "./helpers.js";
 
 export const invoiceTools = {
   list_invoices: {
@@ -116,48 +97,15 @@ export const invoiceTools = {
     description: "Send an invoice via email",
     inputSchema: z.object({
       invoiceId: z.number().int().positive().describe("The ID of the invoice to send"),
-      toEmail: z.email().describe("Recipient email address"),
-      subject: z.string().min(1).max(250).describe("Email subject"),
-      text: z.string().min(1).max(10000).describe("Email body text"),
-      copy: z.boolean().optional().describe("Send a copy to your own email"),
-      additionalAttachments: z.string().regex(/^\d+(,\d+){0,9}$/).optional().describe("Additional document IDs to attach, comma-separated (only if EMAIL_ALLOW_ATTACHMENTS=true on the server)"),
-      ccEmail: z.email().optional().describe("CC email address"),
-      bccEmail: z.email().optional().describe("BCC email address (only if EMAIL_ALLOW_BCC=true on the server)"),
+      ...emailShape,
     }),
-    handler: async (client: SevdeskClient, params: {
-      invoiceId: number;
-      toEmail: string;
-      subject: string;
-      text: string;
-      copy?: boolean;
-      additionalAttachments?: string;
-      ccEmail?: string;
-      bccEmail?: string;
-    }) => {
-      if (params.additionalAttachments && process.env.EMAIL_ALLOW_ATTACHMENTS !== "true") {
-        throw new Error("Additional attachments are disabled on this server (EMAIL_ALLOW_ATTACHMENTS)");
-      }
-      assertRecipientAllowed(params.toEmail);
-      if (params.ccEmail) assertRecipientAllowed(params.ccEmail);
-      if (params.bccEmail) {
-        if (process.env.EMAIL_ALLOW_BCC !== "true") {
-          throw new Error("BCC recipients are disabled on this server (EMAIL_ALLOW_BCC)");
-        }
-        assertRecipientAllowed(params.bccEmail);
-      }
+    handler: async (client: SevdeskClient, params: EmailParams & { invoiceId: number }) => {
+      const body = emailBody(params);
       const { data, error } = await client.POST("/Invoice/{invoiceId}/sendViaEmail", {
         params: {
           path: { invoiceId: params.invoiceId },
         },
-        body: {
-          toEmail: params.toEmail,
-          subject: params.subject,
-          text: params.text,
-          copy: params.copy,
-          additionalAttachments: params.additionalAttachments,
-          ccEmail: params.ccEmail,
-          bccEmail: params.bccEmail,
-        } as any,
+        body: body as any,
       });
       if (error) throw new Error(JSON.stringify(error));
       return data;

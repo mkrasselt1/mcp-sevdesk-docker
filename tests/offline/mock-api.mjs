@@ -40,7 +40,7 @@ globalThis.fetch = async input => {
   // Invoice list: invoices 1 and 3 belong to contact 10 (Kunde GmbH), invoice 2 to contact 11 (Bäckerei Schulz).
   if (request.method === 'GET' && url.pathname === '/api/v1/Invoice') {
     const all = [
-      { id: '1', invoiceNumber: 'RE-1', invoiceDate: '2026-01-05T00:00:00+01:00', status: '1000', sumGross: '20', contact: { id: '10', objectName: 'Contact', name: 'Kunde GmbH' } },
+      { id: '1', invoiceNumber: 'RE-1', invoiceDate: '2026-01-05T00:00:00+01:00', status: '1000', sumGross: '20', contact: { id: '10', objectName: 'Contact', name: 'Kunde GmbH' }, contactPerson: { id: '5', objectName: 'SevUser' } },
       { id: '2', invoiceNumber: 'RE-2', invoiceDate: '2026-02-01T00:00:00+01:00', status: '200', sumGross: '5', timeToPay: '14', contact: { id: '11', objectName: 'Contact', name: 'Bäckerei Schulz' } },
       { id: '3', invoiceNumber: 'RE-3', invoiceDate: '2026-03-01T00:00:00+01:00', status: '200', sumGross: '30', timeToPay: '36500', contact: { id: '10', objectName: 'Contact', name: 'Kunde GmbH' } },
     ];
@@ -55,6 +55,7 @@ globalThis.fetch = async input => {
     const all = [
       pos('51', '1', 1, 'Kaffee Crema', '100'), pos('52', '1', 2, 'Milch', '101'),
       pos('53', '2', 1, 'Kakao', '102'),
+      pos('57', '7', 1, 'Entwurfsposten', null), pos('58', '7', 3, 'Zweiter Posten', '101'),
       pos('55', '3', 2, 'Wartung', null, 'Entkalkung'), pos('54', '3', 1, 'Espresso', '100', 'Kaffee Bohnen 1kg'),
     ];
     const invId = url.searchParams.get('invoice[id]'), partId = url.searchParams.get('part[id]');
@@ -109,9 +110,22 @@ globalThis.fetch = async input => {
     ], { customerNumber: x => x.customerNumber, 'category[id]': x => x.category.id });
   }
   const inv = /^\/api\/v1\/Invoice\/(\d+)$/.exec(url.pathname);
-  if (request.method === 'GET' && inv) data.objects = [{ id: inv[1], invoiceNumber: 'RE-' + inv[1], sumGross: '50', status: '1000', addressName: 'Kunde GmbH' }];
+  // Invoice 7 is an editable draft, invoice 8 an enshrined draft, all others are paid.
+  if (request.method === 'GET' && inv) data.objects = [{ id: inv[1], objectName: 'Invoice', invoiceNumber: 'RE-' + inv[1], invoiceDate: '2026-12-01', sumGross: '50',
+    status: inv[1] === '7' || inv[1] === '8' ? '100' : '1000', enshrined: inv[1] === '8' ? '2026-12-02' : null, addressName: 'Kunde GmbH',
+    contact: { id: '10', objectName: 'Contact' }, contactPerson: { id: '5', objectName: 'SevUser' }, taxRule: { id: '1', objectName: 'TaxRule' },
+    invoiceType: 'RE', currency: 'EUR', create: '2026-12-01', sevClient: { id: '99', objectName: 'SevClient' } }];
+  // Single order: 21 is sent (editable), 23 is invoiced (not editable). Single credit note 31 is a draft.
+  const ord = /^\/api\/v1\/Order\/(\d+)$/.exec(url.pathname);
+  if (request.method === 'GET' && ord) data.objects = [{ id: ord[1], objectName: 'Order', orderNumber: 'AN-' + ord[1], status: ord[1] === '23' ? '1000' : '200', contact: { id: '10', objectName: 'Contact' } }];
+  const cn = /^\/api\/v1\/CreditNote\/(\d+)$/.exec(url.pathname);
+  if (request.method === 'GET' && cn) data.objects = [{ id: cn[1], objectName: 'CreditNote', creditNoteNumber: 'GU-' + cn[1], status: '100', contact: { id: '10', objectName: 'Contact' }, bookingCategory: 'PROVISION' }];
+  const part = /^\/api\/v1\/Part\/(\d+)$/.exec(url.pathname);
+  if (request.method === 'GET' && part) data.objects = [{ id: part[1], name: 'Kaffee Crema 1kg', priceNet: '12.5', taxRate: '7', unity: { id: '1', objectName: 'Unity' } }];
   // Voucher lookups carry creditDebit: voucher 2 is a revenue voucher (D), all others are expenses (C).
   const voucher = /^\/api\/v1\/Voucher\/(\d+)$/.exec(url.pathname);
-  if (request.method === 'GET' && voucher) data.objects = [{ id: voucher[1], creditDebit: voucher[1] === '2' ? 'D' : 'C', supplierName: 'Lieferant ' + voucher[1], sumGross: '11.90' }];
+  // Voucher 3 is paid (not editable), all others are open.
+  if (request.method === 'GET' && voucher) data.objects = [{ id: voucher[1], objectName: 'Voucher', creditDebit: voucher[1] === '2' ? 'D' : 'C', supplierName: 'Lieferant ' + voucher[1], sumGross: '11.90',
+    status: voucher[1] === '3' ? '1000' : '100', voucherDate: '2026-06-01', taxRule: { id: '9', objectName: 'TaxRule' }, voucherType: 'VOU' }];
   return Response.json(data);
 };

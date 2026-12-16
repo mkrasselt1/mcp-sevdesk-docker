@@ -4,11 +4,16 @@ Ein MCP (Model Context Protocol) Server für die sevdesk API. Ermöglicht die In
 
 ## Features
 
-- **Kontakte**: Erstellen, lesen, aktualisieren und löschen von Kontakten (Kunden, Lieferanten, Partner)
-- **Rechnungen**: Auflisten, abrufen, als PDF exportieren, per E-Mail versenden, buchen und stornieren
-- **Belege (Voucher)**: Verwalten von Eingangsrechnungen und Ausgaben
-- **Bankkonten**: Verwalten von Bankkonten und Transaktionen
-- **Artikel**: Verwalten von Produkten und Dienstleistungen
+Der Server deckt die komplette sevdesk-API (v1, 151 Endpunkte) mit 165 Tools ab:
+
+- **Suche** über Rechnungen, Angebote/Aufträge/Lieferscheine, Gutschriften, Belege und Kontakte – nach Kunde, Artikel, Text, Status, Zeitraum und Betrag, jeweils mit Positionen und Summen
+- **Rechnungen, Angebote/Aufträge/Lieferscheine, Gutschriften**: Entwürfe anlegen und ändern, Positionen hinzufügen/ändern/entfernen, umwandeln (Angebot → Auftrag → Lieferschein → Rechnung, Rechnung → Gutschrift), Mahnungen, PDF/XML, versenden, buchen, zurücksetzen, stornieren, festschreiben
+- **Belege (Voucher)**: mit Buchungszeilen und Belegdatei anlegen und ändern, buchen, zurücksetzen, festschreiben; Kontierungshilfe (Buchungskonten je Steuerregel)
+- **Kontakte**: inkl. Adressen, E-Mail/Telefon/Web, eigenen Feldern, Debitoren-/Kreditorennummern und Kundennummern-Vergabe
+- **Bankkonten**: Konten anlegen/ändern/löschen, Umsätze anlegen, ändern, zuordnen, privat markieren, festschreiben
+- **Artikel und Tags**
+- **Exporte & Berichte**: DATEV (CSV/XML), CSV/ZIP-Exporte und PDF-Listen
+- **Einstellungen**: Vorlagen, Briefpapier, Platzhalter, DATEV-Exporteinstellungen
 
 ## Installation
 
@@ -24,6 +29,8 @@ Setze die Umgebungsvariable `SEVDESK_API_TOKEN` mit deinem sevdesk API-Token:
 
 ```bash
 export SEVDESK_API_TOKEN="dein-32-zeichen-hex-token"
+# optional: sevdesk-Benutzer (SevUser-ID), der als Ansprechpartner in neuen Rechnungen/Angeboten/Gutschriften steht
+export SEVDESK_CONTACT_PERSON_ID="123456"
 ```
 
 Den API-Token findest du in sevdesk unter: Einstellungen → Benutzer → API-Token
@@ -136,6 +143,57 @@ Das Ergebnis enthält standardmäßig die Positionen jedes Vorgangs (passende Po
 | `update_part` | Artikel aktualisieren |
 | `get_part_stock` | Lagerbestand abrufen |
 
+### Entwürfe & Positionen
+
+| Tool | Beschreibung |
+|------|-------------|
+| `create_invoice` / `create_order` / `create_credit_note` | Entwurf mit Positionen anlegen (Artikel per `partId` übernimmt Name, Preis, Steuersatz, Einheit) |
+| `update_invoice` / `update_order` / `update_credit_note` | Kopfdaten ändern (Datum, Kunde, Texte, Adresse, Zahlungsziel, …) |
+| `add_*_positions` / `update_*_position` / `remove_*_positions` | Positionen hinzufügen, ändern, entfernen (für `invoice`, `order`, `credit_note`) |
+| `create_voucher` / `update_voucher` | Beleg mit Buchungszeilen (und hochgeladener Datei) anlegen/ändern |
+| `add_voucher_positions` / `remove_voucher_positions` | Buchungszeilen hinzufügen/entfernen |
+
+Rechnungen und Gutschriften lassen sich nur als Entwurf (Status 100) bearbeiten, Angebote/Aufträge bis sie abgerechnet sind;
+Festgeschriebenes wird nie verändert. Als Ansprechpartner (`contactPerson`) wird `contactPersonId`, sonst `SEVDESK_CONTACT_PERSON_ID`,
+sonst der Ansprechpartner eines vorhandenen Dokuments verwendet.
+
+### Vorgangs-Aktionen
+
+| Bereich | Tools |
+|---------|-------|
+| Rechnungen | `create_invoice_from_order`, `create_invoice_reminder`, `reset_invoice_to_draft`, `reset_invoice_to_open`, `enshrine_invoice`, `render_invoice`, `change_invoice_parameter`, `get_invoice_is_partially_paid`, `get_invoice_xml` |
+| Angebote/Aufträge | `list_orders`, `get_order`, `delete_order`, `get_order_pdf`, `send_order_by_email`, `mark_order_as_sent`, `change_order_parameter`, `get_order_discounts`, `get_order_related_objects`, `create_contract_note_from_order`, `create_packing_list_from_order`, `get_order_position` |
+| Gutschriften | `list_credit_notes`, `get_credit_note`, `delete_credit_note`, `create_credit_note_from_invoice`, `create_credit_note_from_voucher`, `get_credit_note_pdf`, `send_credit_note_by_email`, `mark_credit_note_as_sent`, `send_credit_note_by_print`, `book_credit_note`, `change_credit_note_parameter`, `reset_credit_note_to_draft`, `reset_credit_note_to_open`, `enshrine_credit_note` |
+| Belege | `reset_voucher_to_draft`, `reset_voucher_to_open`, `enshrine_voucher` |
+
+### Kontakt-Details
+
+| Bereich | Tools |
+|---------|-------|
+| Kundennummern & Suche | `get_next_customer_number`, `check_customer_number_availability`, `find_contacts_by_custom_field_value`, `get_contact_tabs_item_count` |
+| Adressen | `list_contact_addresses`, `get_contact_address`, `create_contact_address`, `update_contact_address`, `delete_contact_address` |
+| E-Mail/Telefon/Web | `list_communication_ways`, `get_communication_way`, `create_communication_way`, `update_communication_way`, `delete_communication_way`, `list_communication_way_keys` |
+| Debitoren/Kreditoren | `list_accounting_contacts`, `get_accounting_contact`, `create_accounting_contact`, `update_accounting_contact`, `delete_accounting_contact` |
+| Eigene Felder | `list_contact_custom_fields`, `get_contact_custom_field`, `create_contact_custom_field`, `update_contact_custom_field`, `delete_contact_custom_field`, `list_contact_custom_field_settings`, `get_contact_custom_field_setting`, `create_contact_custom_field_setting`, `update_contact_custom_field_setting`, `delete_contact_custom_field_setting`, `get_contact_custom_field_setting_reference_count` |
+
+### Bankkonten, Kontierung & Einstellungen
+
+| Bereich | Tools |
+|---------|-------|
+| Bankkonten | `create_clearing_account`, `create_file_import_account`, `update_check_account`, `delete_check_account` |
+| Umsätze | `update_transaction`, `delete_transaction`, `enshrine_transaction` |
+| Kontierungshilfe | `get_receipt_guidance_all_accounts`, `get_receipt_guidance_for_account_number`, `get_receipt_guidance_for_tax_rule`, `get_receipt_guidance_for_revenue`, `get_receipt_guidance_for_expense` |
+| Sonstiges | `get_text_placeholders`, `get_bookkeeping_system_version`, `list_letterpapers`, `list_document_templates`, `update_export_config` |
+
+### Exporte & Berichte
+
+| Tool | Beschreibung |
+|------|-------------|
+| `export_invoices_csv`, `export_invoices_zip`, `export_credit_notes_csv`, `export_vouchers_csv`, `export_vouchers_zip`, `export_transactions_csv`, `export_contacts_csv` | CSV/ZIP-Exporte (base64) mit Filtern für Zeitraum, Kontakt, Betrag, Typ |
+| `export_datev_csv`, `create_datev_csv_zip_export_job`, `create_datev_xml_zip_export_job` | DATEV-Export (schreibt dabei nie fest) |
+| `generate_export_download_hash`, `get_export_progress`, `get_export_job_download_info` | Fortschritt und Download von Export-Jobs |
+| `report_invoice_list`, `report_order_list`, `report_voucher_list`, `report_contact_list` | Listen als PDF (base64) |
+
 ## Remote-Server mit OAuth (Docker / Plesk)
 
 Dieser Fork kann zusätzlich als **Remote-MCP-Server** (Streamable HTTP) laufen – z. B. als Custom Connector in claude.ai.
@@ -171,12 +229,13 @@ Im Mandanten-Modus:
 | Scope | Tools |
 |-------|-------|
 | `sevdesk:read` | alle `list_*` / `get_*` Tools sowie alle `search_*` Tools |
-| `sevdesk:write` | Kontakte/Artikel/Tags anlegen und ändern, Belegdatei hochladen |
-| `sevdesk:booking` | `book_invoice`, `book_voucher`, `cancel_invoice`, `mark_invoice_as_sent`, `create_transaction`, `set_transaction_private` |
-| `sevdesk:email` | `send_invoice_by_email` |
-| `sevdesk:delete` | `delete_contact`, `delete_tag` |
+| `sevdesk:write` | Entwürfe und Positionen (Rechnung, Angebot/Auftrag, Gutschrift, Beleg) anlegen und ändern, Umwandlungen, Mahnungen, Kontakte inkl. Details, Artikel, Tags, Bankkonten, Vorlagen und Exporteinstellungen ändern, Belegdatei hochladen |
+| `sevdesk:booking` | buchen (`book_*`), stornieren, als versendet festschreiben (`mark_invoice_as_sent`, `mark_credit_note_as_sent`, `send_credit_note_by_print`), zurücksetzen (`reset_*`), Umsätze anlegen/ändern/privat markieren |
+| `sevdesk:email` | `send_invoice_by_email`, `send_order_by_email`, `send_credit_note_by_email` |
+| `sevdesk:delete` | alle `delete_*` Tools |
+| `sevdesk:enshrine` | `enshrine_invoice`, `enshrine_credit_note`, `enshrine_voucher`, `enshrine_transaction` – **unwiderruflich** |
 
-Auf der Freigabeseite sind *Buchen*, *E-Mail* und *Löschen* nie vorausgewählt.
+Auf der Freigabeseite sind *Buchen*, *E-Mail*, *Löschen* und *Festschreiben* nie vorausgewählt. Benutzer aus der Benutzerliste dürfen *Festschreiben* nur freigeben, wenn `sevdesk:enshrine` bei ihnen eingetragen ist.
 Ein Client sieht nur Tools der freigegebenen Scopes; alle anderen sind weder gelistet noch aufrufbar.
 Pro Benutzer wird festgelegt, welche Scopes er maximal freigeben darf. Wird einem Benutzer später ein Recht entzogen,
 gilt das sofort auch für bereits ausgestellte Tokens.
@@ -250,7 +309,7 @@ Dieser Server basiert auf der offiziellen sevdesk API v1. Weitere Informationen 
 
 ## Offline-Prüfungen
 
-Nach `npm ci --ignore-scripts` und `npm run generate-types` führt `npm run test:offline` Build und MCP-Protokolltests aus. Alle 43 Tools werden mit synthetischem Token und abgefangenem HTTP geprüft, einschließlich Schreibaktionen, ungültigen Eingaben und API-Fehlern. Es werden keine echten Kontakte, Rechnungen oder Buchungen verändert und keine E-Mails versandt.
+Nach `npm ci --ignore-scripts` und `npm run generate-types` führt `npm run test:offline` Build und MCP-Protokolltests aus. Alle 165 Tools werden mit synthetischem Token und abgefangenem HTTP geprüft, einschließlich Schreibaktionen, ungültigen Eingaben und API-Fehlern. Es werden keine echten Kontakte, Rechnungen oder Buchungen verändert und keine E-Mails versandt.
 
 CI prüft dies unter Node 22 und 24 sowie mit `npm audit --audit-level=moderate`. `npm test` bleibt die bestehende Integrationstestsuite; ihre Tests werden ohne `SEVDESK_API_TOKEN` übersprungen und ersetzen keine Offline-Prüfung.
 

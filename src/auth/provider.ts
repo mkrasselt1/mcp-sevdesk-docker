@@ -92,7 +92,7 @@ const UNUSED_CLIENT_TTL_MS = 60 * 60 * 1000;
 /** Clients without token activity for this long are removed. */
 const IDLE_CLIENT_TTL_MS = 30 * 24 * 3600 * 1000;
 /** Scopes that are never pre-ticked on the consent screen. */
-const SENSITIVE_SCOPES: Scope[] = ["sevdesk:booking", "sevdesk:email", "sevdesk:delete"];
+const SENSITIVE_SCOPES: Scope[] = ["sevdesk:booking", "sevdesk:email", "sevdesk:delete", "sevdesk:enshrine"];
 
 const has = (obj: object, key: string) => Object.prototype.hasOwnProperty.call(obj, key);
 const LOOPBACK = ["localhost", "127.0.0.1", "[::1]"];

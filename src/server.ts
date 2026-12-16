@@ -15,6 +15,12 @@ import {
   accountTools,
   partTools,
   tagTools,
+  salesDocumentTools,
+  documentActionTools,
+  voucherEditingTools,
+  contactDetailTools,
+  exportTools,
+  systemTools,
 } from "./tools/index.js";
 import { TOOL_SCOPES, type Scope } from "./permissions.js";
 
@@ -27,6 +33,12 @@ export const allTools = {
   ...accountTools,
   ...partTools,
   ...tagTools,
+  ...salesDocumentTools,
+  ...documentActionTools,
+  ...voucherEditingTools,
+  ...contactDetailTools,
+  ...exportTools,
+  ...systemTools,
 };
 
 export type ToolName = keyof typeof allTools;
@@ -51,7 +63,7 @@ export function createMcpServer(client: SevdeskClient, scopes: readonly Scope[])
   const allowed = new Set<string>(toolsForScopes(scopes));
 
   const server = new Server(
-    { name: "mcp-sevdesk", version: "1.5.0" },
+    { name: "mcp-sevdesk", version: "2.0.0" },
     { capabilities: { tools: {} } }
   );
 
@@ -65,7 +77,7 @@ export function createMcpServer(client: SevdeskClient, scopes: readonly Scope[])
         inputSchema: zodToJsonSchema(tool.inputSchema),
         annotations: {
           readOnlyHint: scope === "sevdesk:read",
-          destructiveHint: scope === "sevdesk:delete" || scope === "sevdesk:booking",
+          destructiveHint: scope === "sevdesk:delete" || scope === "sevdesk:booking" || scope === "sevdesk:enshrine",
           openWorldHint: scope === "sevdesk:email",
         },
       };
